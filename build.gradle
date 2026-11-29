@@ -31,6 +31,11 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
+    // In-memory rate limiting (CLG-104, G2; spike Q4): Bucket4j is not in any BOM, so pinned here.
+    // Only the core module: no Redis or other distributed backend. Caffeine version from the Boot BOM.
+    implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
+    implementation 'com.github.ben-manes.caffeine:caffeine'
+
     // Only these two clingrove libs (A1); versions from the clingrove BOM.
     implementation 'com.clingrove:clingrove-platform-core'
     implementation 'com.clingrove:clingrove-platform-error'
