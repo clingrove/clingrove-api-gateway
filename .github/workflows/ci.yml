@@ -1,0 +1,121 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      # Same as clingrove-build-plugin lib-ci.yml: GitHub Packages are repository-scoped, so a
+      # read:packages PAT (org secrets GPR_READ_USER / GPR_READ_TOKEN) is needed to read the
+      # clingrove BOM and libs. settings.gradle reads gpr.user/gpr.key, then GITHUB_ACTOR/GITHUB_TOKEN.
+      - name: GitHub Packages read credentials
+        env:
+          GPR_READ_USER: ${{ secrets.GPR_READ_USER }}
+          GPR_READ_TOKEN: ${{ secrets.GPR_READ_TOKEN }}
+        run: |
+          if [[ -z "$GPR_READ_USER" || -z "$GPR_READ_TOKEN" ]]; then
+            echo "::warning::GPR_READ_USER/GPR_READ_TOKEN not set. Falling back to GITHUB_TOKEN, which cannot read packages from other repos."
+            exit 0
+          fi
+          props="${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties"
+          mkdir -p "$(dirname "$props")"
+          printf 'gpr.user=%s\ngpr.key=%s\n' "$GPR_READ_USER" "$GPR_READ_TOKEN" >> "$props"
+
+      # Fail fast with a clear message if the PAT cannot read the clingrove BOM (prints only the
+      # HTTP status and the token's length/prefix, never the value).
+      - name: Verify GitHub Packages access
+        env:
+          GPR_READ_USER: ${{ secrets.GPR_READ_USER }}
+          GPR_READ_TOKEN: ${{ secrets.GPR_READ_TOKEN }}
+        run: |
+          echo "user length=${#GPR_READ_USER}, token length=${#GPR_READ_TOKEN}, token prefix=${GPR_READ_TOKEN:0:4}"
+          url="https://maven.pkg.github.com/clingrove/clingrove-platform-dependencies/com/clingrove/clingrove-platform-dependencies/2026.1.1/clingrove-platform-dependencies-2026.1.1.pom"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -u "$GPR_READ_USER:$GPR_READ_TOKEN" "$url")
+          echo "BOM POM -> HTTP $code"
+          scopes=$(curl -sI -H "Authorization: token $GPR_READ_TOKEN" https://api.github.com/user | grep -i '^x-oauth-scopes' || true)
+          echo "token ${scopes:-scopes: none (token invalid or not a classic PAT)}"
+          if [[ "$code" != 2* && "$code" != 3* ]]; then
+            echo "::error::GPR_READ_USER/GPR_READ_TOKEN cannot read GitHub Packages (HTTP $code). Set them to a classic PAT with read:packages."
+            exit 1
+          fi
+
+      - name: Check and boot jar
+        run: ./gradlew check bootJar --no-daemon
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload boot jar
+        uses: actions/upload-artifact@v5
+        with:
+          name: boot-jar
+          path: build/libs/clingrove-api-gateway.jar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: reports
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/
+          if-no-files-found: ignore
+
+  docker:
+    name: docker build
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download boot jar
+        uses: actions/download-artifact@v5
+        with:
+          name: boot-jar
+          path: build/libs
+
+      # Build only, no push (image publishing is a later task).
+      - name: Docker build
+        run: docker build -t clingrove-api-gateway:ci .
+
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      # sha256 of gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz (same pin as clingrove-keycloak)
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          curl -sSfL -o "$RUNNER_TEMP/$tarball" "$url"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: gitleaks (full history)
+        run: gitleaks git --redact --verbose --no-banner .

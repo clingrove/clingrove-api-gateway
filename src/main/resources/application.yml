@@ -1,0 +1,15 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: clingrove-api-gateway   # required by clingrove-platform-core (spike Q3)
+  # No routes yet: spring.cloud.gateway.server.webflux.routes comes in later tasks.
+
+# Actuator on its own port (A8); exposure and security details in CLG-107.
+management:
+  server:
+    port: 8081
+  endpoint:
+    gateway:
+      access: none   # no actuator gateway endpoint (spike Q5)

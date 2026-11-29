@@ -1,0 +1,35 @@
+// No pluginManagement repo for clingrove-build-plugin: it only has com.clingrove.library, and
+// there is no Boot application plugin yet (docs/spike-gateway-boot4.md, Q6).
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+    }
+}
+
+// Credentials for GitHub Packages: gpr.user/gpr.key on a laptop, GITHUB_ACTOR/GITHUB_TOKEN in CI.
+def gprUser = providers.gradleProperty('gpr.user').orElse(providers.environmentVariable('GITHUB_ACTOR'))
+def gprKey = providers.gradleProperty('gpr.key').orElse(providers.environmentVariable('GITHUB_TOKEN'))
+
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        // The BOM and the only two clingrove libs the gateway uses (A1).
+        ['clingrove-platform-dependencies', 'clingrove-platform-core', 'clingrove-platform-error'].each { lib ->
+            maven {
+                url = "https://maven.pkg.github.com/clingrove/${lib}"
+                credentials {
+                    username = gprUser.get()
+                    password = gprKey.get()
+                }
+                content {
+                    includeGroup 'com.clingrove'
+                }
+            }
+        }
+    }
+}
+
+rootProject.name = 'clingrove-api-gateway'
+
+// Local upstream for gateway route tests and local runs (filled in CLG-99).
+include 'dev:echo-stub'
