@@ -1,0 +1,53 @@
+// clingrove-build-plugin has only com.clingrove.library and no Boot application plugin
+// (docs/spike-gateway-boot4.md, Q6), so the Boot plugin, toolchain and BOMs are set up here.
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.0.10'
+}
+
+group = 'com.clingrove'
+description = 'Clingrove API gateway (reactive Spring Cloud Gateway)'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+dependencies {
+    // BOMs (spike Q1): Boot 4.0.10 + Cloud 2025.1.5 "Oakwood"; the clingrove BOM does not manage Boot.
+    def boms = [
+            platform("org.springframework.boot:spring-boot-dependencies:${springBootVersion}"),
+            platform("org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}"),
+            platform("com.clingrove:clingrove-platform-dependencies:${clingrovePlatformVersion}"),
+    ]
+    boms.each {
+        implementation it
+        testImplementation it
+    }
+
+    // Reactive gateway (A1, spike Q2).
+    implementation 'org.springframework.cloud:spring-cloud-starter-gateway-server-webflux'
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    // Only these two clingrove libs (A1); versions from the clingrove BOM.
+    implementation 'com.clingrove:clingrove-platform-core'
+    implementation 'com.clingrove:clingrove-platform-error'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'io.projectreactor:reactor-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+// One runnable jar with a fixed name for the Dockerfile; no plain jar next to it.
+tasks.named('bootJar') {
+    archiveFileName = 'clingrove-api-gateway.jar'
+}
+tasks.named('jar') {
+    enabled = false
+}
