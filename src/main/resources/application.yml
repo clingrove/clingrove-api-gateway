@@ -27,6 +27,18 @@ clingrove:
   gateway:
     hsts:
       enabled: false   # Strict-Transport-Security only where TLS is in front (CLG-103)
+  # Rate limiting per gateway instance, in memory (CLG-104, G2). These numbers are starting
+  # ASSUMPTIONS, not measured limits: tune them once real traffic is known.
+  rate-limit:
+    user:                     # key = JWT sub
+      capacity: 40
+      refill-per-second: 20
+    anonymous:                # key = client IP from the connection
+      capacity: 20
+      refill-per-second: 10
+    cache:
+      max-keys: 100000        # buckets kept in memory (bounded Caffeine cache)
+      idle-expiry: 10m        # a bucket unused this long is dropped
   security:
     audience: clingrove-api   # aud must contain this (LLD-PLT-03 §3.1)
   # Role rules per route (CLG-102, LLD-PLT-00 §10). First match on path (Ant) + method wins;
