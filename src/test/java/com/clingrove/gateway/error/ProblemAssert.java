@@ -18,7 +18,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Shared checks of a gateway Problem Details response (CLG-106). */
-final class ProblemAssert {
+public final class ProblemAssert {
 
     /** Never in a body: exception names, stack frames, addresses, JWT failure texts. */
     static final String[] FORBIDDEN_TEXT = {"Exception", "exception", "java.", "at com.", "at org.",
@@ -37,7 +37,7 @@ final class ProblemAssert {
     }
 
     /** Checks status, content type, type/code/title, correlationId and that nothing leaks. */
-    static JsonNode assertProblem(EntityExchangeResult<byte[]> result, int status, String code, String lang) {
+    public static JsonNode assertProblem(EntityExchangeResult<byte[]> result, int status, String code, String lang) {
         assertThat(result.getStatus().value()).isEqualTo(status);
         assertThat(result.getResponseHeaders().getContentType()).isNotNull()
                 .satisfies(type -> assertThat(type.isCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)).isTrue());

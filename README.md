@@ -6,7 +6,8 @@ handle routing, JWT validation (OAuth2 resource server), default filters, upstre
 in-memory rate limiting. It uses only `clingrove-platform-core` and `clingrove-platform-error`.
 
 Status: route `echo` (CLG-100): `/api/v1/echo/**` goes to `${ECHO_STUB_URI:http://echo-stub:8080}` with
-path and headers unchanged. The gateway checks the JWT on `/api/**` (CLG-101) and then the role
+path and headers unchanged; route `echo-upload` (CLG-107) takes `POST /api/v1/echo/upload` with the
+upload limits below. The gateway checks the JWT on `/api/**` (CLG-101) and then the role
 rules per route (CLG-102); the upstream checks the JWT again.
 
 ## Role rules per route
@@ -37,6 +38,38 @@ clingrove:
   `Invalid clingrove.access-rules[3]: unknown role(s) [SURGEON] ...`.
 - No token or a bad token is still 401; a valid token without a matching rule or role is 403.
 
+## Size limits and timeouts
+
+From A8 (CLG-107). The numbers are starting ASSUMPTIONS; tune them once real traffic is known.
+
+| Limit | Default | Upload routes | Over the limit |
+|-------|---------|---------------|----------------|
+| Request body | 1 MB (`clingrove.gateway.max-request-size`) | 20 MB (route metadata `max-request-size`) | 413 `common.payload-too-large` |
+| Connect to the service | 2000 ms (`spring.cloud.gateway.server.webflux.httpclient.connect-timeout`) | same | 503 `common.service-unavailable` (also when refused / unknown host) |
+| Service response | 10 s (`...httpclient.response-timeout`) | 60 s (route metadata `response-timeout`, ms) | 504 `common.service-unavailable` |
+
+An upload route sets both in its metadata, as `echo-upload` in `application.yml` does:
+
+```yaml
+- id: echo-upload
+  order: -1                     # before the broader route on the same path
+  predicates: [ "Path=/api/v1/echo/upload", "Method=POST" ]
+  metadata:
+    max-request-size: 20MB
+    response-timeout: 60000     # ms
+```
+
+**Why not the built-in `RequestSize` filter:** a route's own `RequestSize` is added next to a
+default one, not instead of it, so a 1 MB default filter would also block uploads; it only checks
+`Content-Length`; and its 413 has an empty body instead of Problem Details. `RequestSizeLimitFilter`
+(a global filter) does the check instead:
+
+- With `Content-Length`: over the limit is rejected before anything is forwarded.
+- **Without `Content-Length` (chunked body): the bytes read are limited, not rejected with 411.**
+  The body is counted while it is forwarded; past the route's limit the request fails with 413.
+  This keeps chunked clients working and applies to every route, uploads included. The service
+  may have received part of the body by then, as a broken request.
+
 ## Versions
 
 From the spike, [docs/spike-gateway-boot4.md](docs/spike-gateway-boot4.md) (CLG-97):
@@ -57,7 +90,7 @@ From the spike, [docs/spike-gateway-boot4.md](docs/spike-gateway-boot4.md) (CLG-
 | Port | Use |
 |------|-----|
 | 8080 | Client traffic (gateway routes) |
-| 8081 | Management: actuator, e.g. `/actuator/health` (A8; details in CLG-107). Not exposed in the image. |
+| 8081 | Management (A8): actuator with only `health` and `info`; the `gateway` endpoint is off (`management.endpoint.gateway.access=none`). Never published: not in `EXPOSE`, no `-p 8081`. |
 
 ## Build
 
@@ -88,10 +121,10 @@ With Docker (build the jar first):
 ```sh
 ./gradlew bootJar
 docker build -t clingrove-api-gateway:local .
-docker run --rm -p 8080:8080 -p 8081:8081 clingrove-api-gateway:local
+docker run --rm -p 8080:8080 clingrove-api-gateway:local
 ```
 
-The image runs as a non-root user and has a `HEALTHCHECK` on `127.0.0.1:8081/actuator/health`.
+Port 8081 is not published. The image runs as a non-root user and has a `HEALTHCHECK` on `127.0.0.1:8081/actuator/health`.
 
 ## Modules
 
