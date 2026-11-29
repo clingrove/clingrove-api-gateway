@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
+import com.clingrove.gateway.security.TestJwks;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.http.HttpHeaders;
@@ -39,6 +40,7 @@ class EchoRouteTest {
 
     @DynamicPropertySource
     static void echoUri(DynamicPropertyRegistry registry) {
+        TestJwks.register(registry);
         registry.add("ECHO_STUB_URI", () -> "http://127.0.0.1:" + downstream.port());
     }
 
@@ -52,14 +54,15 @@ class EchoRouteTest {
 
     @Test
     void forwardsPathAndAuthorizationUnchanged() {
+        String authorization = "Bearer " + TestJwks.validToken();
         WebTestClient.bindToServer().baseUrl("http://127.0.0.1:" + serverPort).build()
                 .get().uri("/api/v1/echo/me")
-                .header(HttpHeaders.AUTHORIZATION, "Bearer test-token")
+                .header(HttpHeaders.AUTHORIZATION, authorization)
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody().jsonPath("$.echo").isEqualTo(true);
 
         assertThat(seenUri.get()).isEqualTo("/api/v1/echo/me");
-        assertThat(seenAuth.get()).isEqualTo("Bearer test-token");
+        assertThat(seenAuth.get()).isEqualTo(authorization);
     }
 }
