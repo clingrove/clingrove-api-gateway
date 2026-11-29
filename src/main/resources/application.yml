@@ -4,7 +4,16 @@ server:
 spring:
   application:
     name: clingrove-api-gateway   # required by clingrove-platform-core (spike Q3)
-  # No routes yet: spring.cloud.gateway.server.webflux.routes comes in later tasks.
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            # Dev echo upstream (CLG-100); path and headers pass through unchanged.
+            - id: echo
+              uri: ${ECHO_STUB_URI:http://echo-stub:8080}
+              predicates:
+                - Path=/api/v1/echo/**
 
 # Actuator on its own port (A8); exposure and security details in CLG-107.
 management:

@@ -5,7 +5,8 @@ services. It is a reactive (WebFlux) Spring Cloud Gateway on Spring Boot 4 and J
 handle routing, JWT validation (OAuth2 resource server), default filters, upstream timeouts and
 in-memory rate limiting. It uses only `clingrove-platform-core` and `clingrove-platform-error`.
 
-Status: repo setup (CLG-98). The app starts and serves health; there are no routes yet.
+Status: route `echo` (CLG-100): `/api/v1/echo/**` goes to `${ECHO_STUB_URI:http://echo-stub:8080}` with
+path and headers unchanged. No gateway security yet: all requests pass, the upstream checks the JWT.
 
 ## Versions
 
