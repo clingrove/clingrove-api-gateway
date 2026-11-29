@@ -1,1 +1,51 @@
-// Local echo upstream for the gateway (dev only, never deployed). Filled in CLG-99.
+// Local echo upstream for the gateway (dev only, never deployed or published, G1). Built on
+// clingrove-platform-http (servlet) so it proves the lib works with real Keycloak tokens.
+plugins {
+    id 'java'
+    id 'org.springframework.boot'
+}
+
+group = 'com.clingrove.dev'
+description = 'Echo stub: local upstream for gateway route tests (dev only)'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+dependencies {
+    def boms = [
+            platform("org.springframework.boot:spring-boot-dependencies:${springBootVersion}"),
+            platform("com.clingrove:clingrove-platform-dependencies:${clingrovePlatformVersion}"),
+    ]
+    boms.each {
+        implementation it
+        testImplementation it
+    }
+
+    // platform-http brings core, error, security (resource server), actuator and validation.
+    implementation 'com.clingrove:clingrove-platform-http'
+    implementation 'com.clingrove:clingrove-platform-core'
+    implementation 'com.clingrove:clingrove-platform-error'
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    // platform-http has these as runtime deps only; the stub compiles against them.
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+// Fixed jar name for dev/echo-stub/Dockerfile; no plain jar next to it.
+tasks.named('bootJar') {
+    archiveFileName = 'clingrove-echo-stub.jar'
+}
+tasks.named('jar') {
+    enabled = false
+}

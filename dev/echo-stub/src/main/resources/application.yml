@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: clingrove-echo-stub
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # iss in the tokens (laptop address); keys come from the internal Keycloak address.
+          issuer-uri: ${KC_ISSUER_URI:http://127.0.0.1:8180/realms/clingrove}
+          jwk-set-uri: ${KC_JWK_SET_URI:http://keycloak:8080/realms/clingrove/protocol/openid-connect/certs}
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+
+server:
+  port: 8080
