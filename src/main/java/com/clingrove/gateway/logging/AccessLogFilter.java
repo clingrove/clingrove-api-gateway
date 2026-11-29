@@ -15,11 +15,11 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
-import org.springframework.web.ErrorResponse;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
 
+import com.clingrove.gateway.error.GatewayErrorWebExceptionHandler;
 import com.clingrove.platform.core.correlation.CorrelationId;
 import com.clingrove.platform.core.logging.LogFields;
 
@@ -47,6 +47,8 @@ public class AccessLogFilter implements WebFilter, Ordered {
     static final String USER_ID_ATTR = AccessLogFilter.class.getName() + ".userId";
     static final String ORG_ID_ATTR = AccessLogFilter.class.getName() + ".orgId";
     static final String ORG_ID_CLAIM = "org_id";
+    static final String LOCALE_ATTR = AccessLogFilter.class.getName() + ".locale";
+    static final String LOCALE_CLAIM = "locale";
 
     private static final Logger log = LoggerFactory.getLogger(LOGGER);
 
@@ -78,12 +80,12 @@ public class AccessLogFilter implements WebFilter, Ordered {
     }
 
     /**
-     * The response status; when the chain failed, the status the error handler will write
-     * (the error's own status, else 500).
+     * The response status; when the chain failed, the status {@link GatewayErrorWebExceptionHandler}
+     * will write.
      */
     static Integer status(ServerWebExchange exchange, Throwable error) {
         if (error != null) {
-            return error instanceof ErrorResponse response ? response.getStatusCode().value() : 500;
+            return GatewayErrorWebExceptionHandler.problem(error).status().value();
         }
         HttpStatusCode code = exchange.getResponse().getStatusCode();
         return code != null ? code.value() : null;
@@ -118,6 +120,25 @@ public class AccessLogFilter implements WebFilter, Ordered {
         if (orgId != null) {
             exchange.getAttributes().put(ORG_ID_ATTR, orgId);
         }
+        String locale = jwt.getClaimAsString(LOCALE_CLAIM);
+        if (locale != null) {
+            exchange.getAttributes().put(LOCALE_ATTR, locale);
+        }
+    }
+
+    /** JWT {@code sub} of a valid token on this request, else {@code null}. */
+    public static String userId(ServerWebExchange exchange) {
+        return exchange.getAttribute(USER_ID_ATTR);
+    }
+
+    /** JWT {@code org_id} of a valid token on this request, else {@code null}. */
+    public static String orgId(ServerWebExchange exchange) {
+        return exchange.getAttribute(ORG_ID_ATTR);
+    }
+
+    /** JWT {@code locale} claim of a valid token on this request (CLG-106), else {@code null}. */
+    public static String localeClaim(ServerWebExchange exchange) {
+        return exchange.getAttribute(LOCALE_ATTR);
     }
 
     @Override

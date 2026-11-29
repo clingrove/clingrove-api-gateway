@@ -14,15 +14,16 @@ import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequest;
-import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.server.ServerWebExchange;
 
+import com.clingrove.gateway.error.ProblemDetailsWriter;
 import com.clingrove.platform.core.correlation.CorrelationId;
 import com.clingrove.platform.core.logging.LogFields;
+import com.clingrove.platform.error.api.CommonErrorCodes;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 
@@ -37,8 +38,8 @@ import reactor.core.publisher.Mono;
  * <p>Gateway global filters run inside the Spring Security web filter chain, so the token is
  * already checked here. Key: the JWT {@code sub} for an authenticated request, otherwise the
  * client IP of the TCP connection (never {@code X-Forwarded-For}, which a client can set). Each
- * key has a Bucket4j token bucket in a bounded Caffeine cache. Over the limit: 429 with
- * {@code Retry-After}, the downstream is not called, and one structured log line is written.
+ * key has a Bucket4j token bucket in a bounded Caffeine cache. Over the limit: 429 Problem Details
+ * ({@code common.rate-limited}, CLG-106) with {@code Retry-After}, the downstream is not called, and one structured log line is written.
  * Login throttling is Keycloak's job.
  */
 public class RateLimitFilter implements GlobalFilter, Ordered {
@@ -52,9 +53,11 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
     private final RateLimitProperties properties;
     private final Cache<String, Bucket> buckets;
+    private final ProblemDetailsWriter problemWriter;
 
-    public RateLimitFilter(RateLimitProperties properties) {
+    public RateLimitFilter(RateLimitProperties properties, ProblemDetailsWriter problemWriter) {
         this.properties = properties;
+        this.problemWriter = problemWriter;
         this.buckets = Caffeine.newBuilder()
                 .maximumSize(properties.cache().maxKeys())
                 .expireAfterAccess(properties.cache().idleExpiry())
@@ -94,10 +97,8 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
     private Mono<Void> reject(ServerWebExchange exchange, RateLimitKey key, long retryAfter) {
         logRejected(exchange.getRequest(), key);
-        ServerHttpResponse response = exchange.getResponse();
-        response.setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
-        response.getHeaders().set(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter));
-        return response.setComplete();
+        exchange.getResponse().getHeaders().set(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter));
+        return problemWriter.write(exchange, HttpStatus.TOO_MANY_REQUESTS, CommonErrorCodes.RATE_LIMITED);
     }
 
     /**

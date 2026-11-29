@@ -26,6 +26,7 @@ import org.springframework.security.oauth2.server.resource.authentication.Reacti
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 
+import com.clingrove.gateway.error.GatewaySecurityErrorHandlers;
 import com.clingrove.gateway.headers.GatewayResponseHeadersWriter;
 import com.clingrove.gateway.logging.AccessLogFilter;
 
@@ -55,6 +56,7 @@ public class GatewaySecurityConfig {
     @Bean
     SecurityWebFilterChain gatewaySecurity(ServerHttpSecurity http, ReactiveJwtDecoder jwtDecoder,
             AccessRulesProperties accessRules,
+            GatewaySecurityErrorHandlers errorHandlers,
             @Value("${clingrove.gateway.hsts.enabled:false}") boolean hstsEnabled) {
         var roleRules = new AccessRulesAuthorizationManager(accessRules.accessRules());
         return http
@@ -63,7 +65,13 @@ public class GatewaySecurityConfig {
                         .anyExchange().permitAll())   // SPA and other paths later
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt
                         .jwtDecoder(jwtDecoder)
-                        .jwtAuthenticationConverter(rolesAuthenticationConverter())))
+                        .jwtAuthenticationConverter(rolesAuthenticationConverter()))
+                        .authenticationEntryPoint(errorHandlers.entryPoint())
+                        .accessDeniedHandler(errorHandlers.accessDeniedHandler()))
+                // 401 / 403 as Problem Details with an ACCESS_DENIED log line (CLG-106).
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(errorHandlers.entryPoint())
+                        .accessDeniedHandler(errorHandlers.accessDeniedHandler()))
                 .headers(headers -> headers
                         .contentTypeOptions(ServerHttpSecurity.HeaderSpec.ContentTypeOptionsSpec::disable)
                         .frameOptions(ServerHttpSecurity.HeaderSpec.FrameOptionsSpec::disable)
