@@ -26,6 +26,23 @@ spring:
 clingrove:
   security:
     audience: clingrove-api   # aud must contain this (LLD-PLT-03 §3.1)
+  # Role rules per route (CLG-102, LLD-PLT-00 §10). First match on path (Ant) + method wins;
+  # an /api/** request matching no rule gets 403. Roles: ORG_ADMIN, CENTER_ADMIN, DOCTOR, NURSE,
+  # RECEPTIONIST, BILLING_CLERK, LAB.
+  access-rules:
+    # Dev echo upstream (CLG-100).
+    - path: /api/v1/echo/me
+      methods: [GET]
+      roles: [ORG_ADMIN, CENTER_ADMIN, DOCTOR, NURSE, RECEPTIONIST, BILLING_CLERK, LAB]
+    - path: /api/v1/echo/doctor-only
+      methods: [GET]
+      roles: [DOCTOR]
+    - path: /api/v1/echo/upload
+      methods: [POST]
+      roles: [ORG_ADMIN, CENTER_ADMIN, DOCTOR, NURSE, RECEPTIONIST, BILLING_CLERK, LAB]
+    - path: /api/v1/echo/slow
+      methods: [GET]
+      roles: [ORG_ADMIN, CENTER_ADMIN, DOCTOR, NURSE, RECEPTIONIST, BILLING_CLERK, LAB]
 
 # Actuator on its own port (A8); exposure and security details in CLG-107.
 management:

@@ -6,7 +6,36 @@ handle routing, JWT validation (OAuth2 resource server), default filters, upstre
 in-memory rate limiting. It uses only `clingrove-platform-core` and `clingrove-platform-error`.
 
 Status: route `echo` (CLG-100): `/api/v1/echo/**` goes to `${ECHO_STUB_URI:http://echo-stub:8080}` with
-path and headers unchanged. No gateway security yet: all requests pass, the upstream checks the JWT.
+path and headers unchanged. The gateway checks the JWT on `/api/**` (CLG-101) and then the role
+rules per route (CLG-102); the upstream checks the JWT again.
+
+## Role rules per route
+
+Role checks per route happen at the gateway (LLD-PLT-00 §10); services write no role checks
+(except the encounter-note rule, A3). The rules live in one list, `clingrove.access-rules` in
+`src/main/resources/application.yml`.
+
+**Deny by default: an `/api/**` request that matches no rule gets 403**, even with a valid token.
+So every new endpoint needs a rule, or callers get 403.
+
+To add a rule for a new endpoint, append an entry:
+
+```yaml
+clingrove:
+  access-rules:
+    - path: /api/v1/patients/**        # Ant pattern on the request path
+      methods: [GET]                    # GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, TRACE
+      roles: [DOCTOR, NURSE]            # allowed if the user has any of these
+```
+
+- The **first** rule whose path and method match decides, so put specific paths before broad
+  ones (`/api/v1/patients/export` before `/api/v1/patients/**`).
+- Roles come from the token's `roles` claim (`ROLE_<role>`). Valid roles: `ORG_ADMIN`,
+  `CENTER_ADMIN`, `DOCTOR`, `NURSE`, `RECEPTIONIST`, `BILLING_CLERK`, `LAB`.
+- Rules are checked at startup: an empty `path`/`methods`/`roles`, an unknown HTTP method or an
+  unknown role stops the gateway with a message naming the rule, e.g.
+  `Invalid clingrove.access-rules[3]: unknown role(s) [SURGEON] ...`.
+- No token or a bad token is still 401; a valid token without a matching rule or role is 403.
 
 ## Versions
 
