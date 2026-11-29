@@ -4,6 +4,14 @@ server:
 spring:
   application:
     name: clingrove-api-gateway   # required by clingrove-platform-core (spike Q3)
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # iss in the tokens (laptop address); keys come from the internal Keycloak address.
+          # Read by GatewaySecurityConfig (CLG-101), which builds its own decoder.
+          issuer-uri: ${KC_ISSUER_URI:http://127.0.0.1:8180/realms/clingrove}
+          jwk-set-uri: ${KC_JWK_SET_URI:http://keycloak:8080/realms/clingrove/protocol/openid-connect/certs}
   cloud:
     gateway:
       server:
@@ -14,6 +22,10 @@ spring:
               uri: ${ECHO_STUB_URI:http://echo-stub:8080}
               predicates:
                 - Path=/api/v1/echo/**
+
+clingrove:
+  security:
+    audience: clingrove-api   # aud must contain this (LLD-PLT-03 §3.1)
 
 # Actuator on its own port (A8); exposure and security details in CLG-107.
 management:
