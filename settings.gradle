@@ -13,8 +13,10 @@ def gprKey = providers.gradleProperty('gpr.key').orElse(providers.environmentVar
 dependencyResolutionManagement {
     repositories {
         mavenCentral()
-        // The BOM and the only two clingrove libs the gateway uses (A1).
-        ['clingrove-platform-dependencies', 'clingrove-platform-core', 'clingrove-platform-error'].each { lib ->
+        // The BOM and the only two clingrove libs the gateway uses (A1), plus platform-http for the
+        // dev echo stub only (dev/echo-stub, never deployed).
+        ['clingrove-platform-dependencies', 'clingrove-platform-core', 'clingrove-platform-error',
+             'clingrove-platform-http'].each { lib ->
             maven {
                 url = "https://maven.pkg.github.com/clingrove/${lib}"
                 credentials {
