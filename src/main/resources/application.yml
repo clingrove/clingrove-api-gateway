@@ -19,7 +19,22 @@ spring:
     gateway:
       server:
         webflux:
+          # Upstream timeouts (CLG-107, A8): starting ASSUMPTIONS, tune with real traffic.
+          # Cannot connect -> 503; no response in time -> 504 (GatewayErrorWebExceptionHandler).
+          httpclient:
+            connect-timeout: 2000     # ms
+            response-timeout: 10s     # default; a route overrides it with metadata response-timeout (ms)
           routes:
+            # Dev echo upload (CLG-107): before echo; larger body and longer timeout.
+            - id: echo-upload
+              uri: ${ECHO_STUB_URI:http://echo-stub:8080}
+              order: -1
+              predicates:
+                - Path=/api/v1/echo/upload
+                - Method=POST
+              metadata:
+                max-request-size: 20MB   # RequestSizeLimitFilter; default 1MB
+                response-timeout: 60000  # ms
             # Dev echo upstream (CLG-100); path and headers pass through unchanged.
             - id: echo
               uri: ${ECHO_STUB_URI:http://echo-stub:8080}
@@ -30,6 +45,9 @@ clingrove:
   gateway:
     hsts:
       enabled: false   # Strict-Transport-Security only where TLS is in front (CLG-103)
+    # Request body limit for every route (CLG-107, A8): over it -> 413. A route raises it with
+    # metadata max-request-size (upload routes only, 20MB). See RequestSizeLimitFilter.
+    max-request-size: 1MB
   # Rate limiting per gateway instance, in memory (CLG-104, G2). These numbers are starting
   # ASSUMPTIONS, not measured limits: tune them once real traffic is known.
   rate-limit:
@@ -68,10 +86,14 @@ logging:
   level:
     clingrove.access: INFO
 
-# Actuator on its own port (A8); exposure and security details in CLG-107.
+# Actuator only on the management port, never published (A8, CLG-107): health and info only.
 management:
   server:
     port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health,info
   endpoint:
     gateway:
       access: none   # no actuator gateway endpoint (spike Q5)
