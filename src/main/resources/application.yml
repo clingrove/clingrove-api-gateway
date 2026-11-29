@@ -24,6 +24,9 @@ spring:
                 - Path=/api/v1/echo/**
 
 clingrove:
+  gateway:
+    hsts:
+      enabled: false   # Strict-Transport-Security only where TLS is in front (CLG-103)
   security:
     audience: clingrove-api   # aud must contain this (LLD-PLT-03 §3.1)
   # Role rules per route (CLG-102, LLD-PLT-00 §10). First match on path (Ant) + method wins;

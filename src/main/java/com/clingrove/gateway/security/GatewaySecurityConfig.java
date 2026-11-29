@@ -25,6 +25,8 @@ import org.springframework.security.oauth2.server.resource.authentication.Reacti
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 
+import com.clingrove.gateway.headers.GatewayResponseHeadersWriter;
+
 import reactor.core.publisher.Mono;
 
 /**
@@ -37,6 +39,9 @@ import reactor.core.publisher.Mono;
  *
  * <p>After authentication, {@code /api/**} goes through the role rules in
  * {@code clingrove.access-rules} (CLG-102): no matching rule -> 403.
+ *
+ * <p>Response headers (CLG-103, A4) come from {@link GatewayResponseHeadersWriter}; the Spring
+ * Security defaults it replaces are switched off so each header has one fixed value.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AccessRulesProperties.class)
@@ -47,7 +52,8 @@ public class GatewaySecurityConfig {
 
     @Bean
     SecurityWebFilterChain gatewaySecurity(ServerHttpSecurity http, ReactiveJwtDecoder jwtDecoder,
-            AccessRulesProperties accessRules) {
+            AccessRulesProperties accessRules,
+            @Value("${clingrove.gateway.hsts.enabled:false}") boolean hstsEnabled) {
         var roleRules = new AccessRulesAuthorizationManager(accessRules.accessRules());
         return http
                 .authorizeExchange(exchanges -> exchanges
@@ -56,6 +62,12 @@ public class GatewaySecurityConfig {
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt
                         .jwtDecoder(jwtDecoder)
                         .jwtAuthenticationConverter(rolesAuthenticationConverter())))
+                .headers(headers -> headers
+                        .contentTypeOptions(ServerHttpSecurity.HeaderSpec.ContentTypeOptionsSpec::disable)
+                        .frameOptions(ServerHttpSecurity.HeaderSpec.FrameOptionsSpec::disable)
+                        .cache(ServerHttpSecurity.HeaderSpec.CacheSpec::disable)
+                        .hsts(ServerHttpSecurity.HeaderSpec.HstsSpec::disable)
+                        .writer(new GatewayResponseHeadersWriter(hstsEnabled)))
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
