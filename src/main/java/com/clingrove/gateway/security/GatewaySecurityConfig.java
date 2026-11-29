@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -26,6 +27,7 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 
 import com.clingrove.gateway.headers.GatewayResponseHeadersWriter;
+import com.clingrove.gateway.logging.AccessLogFilter;
 
 import reactor.core.publisher.Mono;
 
@@ -69,6 +71,8 @@ public class GatewaySecurityConfig {
                         .hsts(ServerHttpSecurity.HeaderSpec.HstsSpec::disable)
                         .writer(new GatewayResponseHeadersWriter(hstsEnabled)))
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
+                // sub and org_id for the access line (CLG-105), also when authorization says 403.
+                .addFilterBefore(AccessLogFilter.principalCapture(), SecurityWebFiltersOrder.AUTHORIZATION)
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
                 .formLogin(ServerHttpSecurity.FormLoginSpec::disable)

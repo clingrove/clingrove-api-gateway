@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: clingrove-api-gateway   # required by clingrove-platform-core (spike Q3)
+  # Reactor context values (correlation ID, CLG-105) are restored into MDC on every operator.
+  reactor:
+    context-propagation: auto
   security:
     oauth2:
       resourceserver:
@@ -58,6 +61,12 @@ clingrove:
     - path: /api/v1/echo/slow
       methods: [GET]
       roles: [ORG_ADMIN, CENTER_ADMIN, DOCTOR, NURSE, RECEPTIONIST, BILLING_CLERK, LAB]
+
+# One access line per request from AccessLogFilter (CLG-105, A7); Reactor Netty's own access log
+# is switched off in code (NettyAccessLogConfig).
+logging:
+  level:
+    clingrove.access: INFO
 
 # Actuator on its own port (A8); exposure and security details in CLG-107.
 management:
