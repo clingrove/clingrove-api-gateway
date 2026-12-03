@@ -15,7 +15,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record AccessRulesProperties(List<AccessRule> accessRules) {
 
     static final Set<String> VALID_ROLES = Set.of(
-            "ORG_ADMIN", "CENTER_ADMIN", "DOCTOR", "NURSE", "RECEPTIONIST", "BILLING_CLERK", "LAB");
+            "ORG_ADMIN", "CENTER_ADMIN", "DOCTOR", "NURSE", "RECEPTIONIST", "BILLING_CLERK", "LAB",
+            "SUPER_USER");   // platform app (CLG-125)
 
     static final Set<String> VALID_METHODS = Set.of(
             "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE");

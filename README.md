@@ -8,7 +8,47 @@ in-memory rate limiting. It uses only `clingrove-platform-core` and `clingrove-p
 Status: route `echo` (CLG-100): `/api/v1/echo/**` goes to `${ECHO_STUB_URI:http://echo-stub:8080}` with
 path and headers unchanged; route `echo-upload` (CLG-107) takes `POST /api/v1/echo/upload` with the
 upload limits below. The gateway checks the JWT on `/api/**` (CLG-101) and then the role
-rules per route (CLG-102); the upstream checks the JWT again.
+rules per route (CLG-102); the upstream checks the JWT again. Host-based routes for the clinic
+app and the platform app (CLG-125) are below.
+
+## Host-based routes
+
+From LLD-TA-01 §10.1 (CLG-125). Two hosts on port 8080; each gets its own web app and its own API.
+Roles come from the token's flat `roles` claim; `/api/**` is deny by default (A3).
+
+| Host | Path | Back end | Auth |
+|------|------|----------|------|
+| app (`app.localhost`) | `/api/v1/admin/**` | tenant-admin | JWT, role `ORG_ADMIN` (else 403) |
+| app | `/api/v1/platform/**` | none | 404 (cross-host) |
+| app | `/**` (not `/api`) | web-clinic | none (static) |
+| platform (`platform.localhost`) | `/api/v1/platform/**` | tenant-admin | JWT, role `SUPER_USER` (else 403) |
+| platform | other `/api/**` (e.g. `/api/v1/admin/**`) | none | 404 (cross-host) |
+| platform | `/**` (not `/api`) | web-platform | none (static) |
+| platform | anything, client IP not allowed | none | 404 (not 403, so the host does not reveal itself) |
+
+- The 404s come from `HostAccessFilter` before authentication, as Problem Details
+  `common.not-found`, so they look the same as an unknown path. The role checks are the
+  `/api/v1/admin/**` and `/api/v1/platform/**` rules in `clingrove.access-rules`.
+- Client IP for the allow-list: the TCP peer address. `X-Forwarded-For` is believed only when the
+  peer is in `trusted-proxies`; then the right-most entry that is not a trusted proxy is the client.
+- The existing filters (correlation ID, client header stripping incl. `X-Clingrove-Org-Id`, rate
+  limiting, access log without query string, size limits and timeouts) apply to every route.
+- The echo dev routes (`/api/v1/echo/**`) have no Host predicate.
+
+| Property | Env variable | Default |
+|----------|--------------|---------|
+| `clingrove.gateway.hosts.app` | `GATEWAY_HOST_APP` | `app.localhost` |
+| `clingrove.gateway.hosts.platform` | `GATEWAY_HOST_PLATFORM` | `platform.localhost` |
+| `clingrove.gateway.backends.tenant-admin` | `TENANT_ADMIN_URI` | `http://tenant-admin:8080` |
+| `clingrove.gateway.backends.web-clinic` | `WEB_CLINIC_URI` | `http://web-clinic:8080` |
+| `clingrove.gateway.backends.web-platform` | `WEB_PLATFORM_URI` | `http://web-platform:8080` |
+| `clingrove.gateway.platform.allowed-cidrs` | `PLATFORM_ALLOWED_CIDRS` | `127.0.0.1/32,::1/128` (empty = nobody) |
+| `clingrove.gateway.platform.trusted-proxies` | `PLATFORM_TRUSTED_PROXIES` | empty (no proxy trusted) |
+
+Host names are given without a port; routes match `host` and `host:<port>`. A bad CIDR or a
+missing host stops the gateway at startup with a message naming the property. In Docker the
+gateway sees the bridge address (e.g. `172.x`) for laptop traffic, so set `PLATFORM_ALLOWED_CIDRS`
+to match.
 
 ## Role rules per route
 
@@ -32,7 +72,8 @@ clingrove:
 - The **first** rule whose path and method match decides, so put specific paths before broad
   ones (`/api/v1/patients/export` before `/api/v1/patients/**`).
 - Roles come from the token's `roles` claim (`ROLE_<role>`). Valid roles: `ORG_ADMIN`,
-  `CENTER_ADMIN`, `DOCTOR`, `NURSE`, `RECEPTIONIST`, `BILLING_CLERK`, `LAB`.
+  `CENTER_ADMIN`, `DOCTOR`, `NURSE`, `RECEPTIONIST`, `BILLING_CLERK`, `LAB`, `SUPER_USER`
+  (platform app only).
 - Rules are checked at startup: an empty `path`/`methods`/`roles`, an unknown HTTP method or an
   unknown role stops the gateway with a message naming the rule, e.g.
   `Invalid clingrove.access-rules[3]: unknown role(s) [SURGEON] ...`.
