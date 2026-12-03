@@ -40,9 +40,49 @@ spring:
               uri: ${ECHO_STUB_URI:http://echo-stub:8080}
               predicates:
                 - Path=/api/v1/echo/**
+            # Host-based routes (CLG-125, LLD-TA-01 §10.1). Host patterns with and without a port.
+            # Cross-host API paths and the platform IP allow-list are answered 404 by
+            # HostAccessFilter; roles per path are in clingrove.access-rules below.
+            - id: app-admin-api
+              uri: ${clingrove.gateway.backends.tenant-admin}
+              predicates:
+                - Host=${clingrove.gateway.hosts.app},${clingrove.gateway.hosts.app}:*
+                - Path=/api/v1/admin/**
+            - id: platform-api
+              uri: ${clingrove.gateway.backends.tenant-admin}
+              predicates:
+                - Host=${clingrove.gateway.hosts.platform},${clingrove.gateway.hosts.platform}:*
+                - Path=/api/v1/platform/**
+            # Web apps (static, no auth): after every API route.
+            - id: web-clinic
+              uri: ${clingrove.gateway.backends.web-clinic}
+              order: 100
+              predicates:
+                - Host=${clingrove.gateway.hosts.app},${clingrove.gateway.hosts.app}:*
+                - Path=/**
+            - id: web-platform
+              uri: ${clingrove.gateway.backends.web-platform}
+              order: 100
+              predicates:
+                - Host=${clingrove.gateway.hosts.platform},${clingrove.gateway.hosts.platform}:*
+                - Path=/**
 
 clingrove:
   gateway:
+    # Host names (no port) per app (CLG-125). Dev: *.localhost resolves to 127.0.0.1.
+    hosts:
+      app: ${GATEWAY_HOST_APP:app.localhost}
+      platform: ${GATEWAY_HOST_PLATFORM:platform.localhost}
+    # Back ends behind the host routes (CLG-125).
+    backends:
+      tenant-admin: ${TENANT_ADMIN_URI:http://tenant-admin:8080}
+      web-clinic: ${WEB_CLINIC_URI:http://web-clinic:8080}
+      web-platform: ${WEB_PLATFORM_URI:http://web-platform:8080}
+    # Platform host only from these client IPs (CIDR, comma-separated); others get 404. Empty =
+    # nobody. trusted-proxies: proxies whose X-Forwarded-For is believed (empty = none).
+    platform:
+      allowed-cidrs: ${PLATFORM_ALLOWED_CIDRS:127.0.0.1/32,::1/128}
+      trusted-proxies: ${PLATFORM_TRUSTED_PROXIES:}
     hsts:
       enabled: false   # Strict-Transport-Security only where TLS is in front (CLG-103)
     # Request body limit for every route (CLG-107, A8): over it -> 413. A route raises it with
@@ -64,8 +104,15 @@ clingrove:
     audience: clingrove-api   # aud must contain this (LLD-PLT-03 §3.1)
   # Role rules per route (CLG-102, LLD-PLT-00 §10). First match on path (Ant) + method wins;
   # an /api/** request matching no rule gets 403. Roles: ORG_ADMIN, CENTER_ADMIN, DOCTOR, NURSE,
-  # RECEPTIONIST, BILLING_CLERK, LAB.
+  # RECEPTIONIST, BILLING_CLERK, LAB, SUPER_USER.
   access-rules:
+    # Host routes (CLG-125): tenant admin on the app host, platform API on the platform host.
+    - path: /api/v1/admin/**
+      methods: [GET, HEAD, POST, PUT, PATCH, DELETE]
+      roles: [ORG_ADMIN]
+    - path: /api/v1/platform/**
+      methods: [GET, HEAD, POST, PUT, PATCH, DELETE]
+      roles: [SUPER_USER]
     # Dev echo upstream (CLG-100).
     - path: /api/v1/echo/me
       methods: [GET]

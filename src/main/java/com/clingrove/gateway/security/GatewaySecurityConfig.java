@@ -62,7 +62,7 @@ public class GatewaySecurityConfig {
         return http
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers("/api/**").access(roleRules)   // deny by default
-                        .anyExchange().permitAll())   // SPA and other paths later
+                        .anyExchange().permitAll())   // web apps (static, CLG-125)
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt
                         .jwtDecoder(jwtDecoder)
                         .jwtAuthenticationConverter(rolesAuthenticationConverter()))
