@@ -85,6 +85,10 @@ clingrove:
       trusted-proxies: ${PLATFORM_TRUSTED_PROXIES:}
     hsts:
       enabled: false   # Strict-Transport-Security only where TLS is in front (CLG-103)
+    # Keycloak origin (scheme://host[:port], no path) the web apps call for OIDC; the only origin
+    # added to CSP connect-src and frame-src (CLG-144). Missing or invalid -> startup fails.
+    csp:
+      auth-origin: ${CSP_AUTH_ORIGIN:http://127.0.0.1:8180}
     # Request body limit for every route (CLG-107, A8): over it -> 413. A route raises it with
     # metadata max-request-size (upload routes only, 20MB). See RequestSizeLimitFilter.
     max-request-size: 1MB

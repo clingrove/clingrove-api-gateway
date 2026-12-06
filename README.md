@@ -44,6 +44,14 @@ Roles come from the token's flat `roles` claim; `/api/**` is deny by default (A3
 | `clingrove.gateway.backends.web-platform` | `WEB_PLATFORM_URI` | `http://web-platform:8080` |
 | `clingrove.gateway.platform.allowed-cidrs` | `PLATFORM_ALLOWED_CIDRS` | `127.0.0.1/32,::1/128` (empty = nobody) |
 | `clingrove.gateway.platform.trusted-proxies` | `PLATFORM_TRUSTED_PROXIES` | empty (no proxy trusted) |
+| `clingrove.gateway.csp.auth-origin` | `CSP_AUTH_ORIGIN` | `http://127.0.0.1:8180` |
+
+`clingrove.gateway.csp.auth-origin` is the Keycloak origin the web apps call (OIDC discovery,
+token, silent-refresh iframe). It is the only origin added to the Content-Security-Policy, and only
+to `connect-src` and `frame-src`:
+`default-src 'self'; connect-src 'self' <origin>; frame-src 'self' <origin>; frame-ancestors 'none'; object-src 'none'; base-uri 'self'`.
+It must be `scheme://host[:port]` (http or https, no path); missing or invalid stops the gateway
+at startup.
 
 Host names are given without a port; routes match `host` and `host:<port>`. A bad CIDR or a
 missing host stops the gateway at startup with a message naming the property. In Docker the

@@ -9,7 +9,6 @@ import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
@@ -51,13 +50,13 @@ public class HostAccessFilter implements WebFilter, Ordered {
     private final GatewayResponseHeadersWriter headersWriter;
 
     public HostAccessFilter(HostRoutingProperties properties, ProblemDetailsWriter problemWriter,
-            @Value("${clingrove.gateway.hsts.enabled:false}") boolean hstsEnabled) {
+            GatewayResponseHeadersWriter headersWriter) {
         this.appHost = properties.hosts().app();
         this.platformHost = properties.hosts().platform();
         this.allowed = properties.platform().allowedMatchers();
         this.trustedProxies = properties.platform().trustedProxyMatchers();
         this.problemWriter = problemWriter;
-        this.headersWriter = new GatewayResponseHeadersWriter(hstsEnabled);
+        this.headersWriter = headersWriter;
     }
 
     @Override

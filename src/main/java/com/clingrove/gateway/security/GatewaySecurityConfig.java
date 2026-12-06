@@ -57,7 +57,7 @@ public class GatewaySecurityConfig {
     SecurityWebFilterChain gatewaySecurity(ServerHttpSecurity http, ReactiveJwtDecoder jwtDecoder,
             AccessRulesProperties accessRules,
             GatewaySecurityErrorHandlers errorHandlers,
-            @Value("${clingrove.gateway.hsts.enabled:false}") boolean hstsEnabled) {
+            GatewayResponseHeadersWriter headersWriter) {
         var roleRules = new AccessRulesAuthorizationManager(accessRules.accessRules());
         return http
                 .authorizeExchange(exchanges -> exchanges
@@ -77,7 +77,7 @@ public class GatewaySecurityConfig {
                         .frameOptions(ServerHttpSecurity.HeaderSpec.FrameOptionsSpec::disable)
                         .cache(ServerHttpSecurity.HeaderSpec.CacheSpec::disable)
                         .hsts(ServerHttpSecurity.HeaderSpec.HstsSpec::disable)
-                        .writer(new GatewayResponseHeadersWriter(hstsEnabled)))
+                        .writer(headersWriter))
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 // sub and org_id for the access line (CLG-105), also when authorization says 403.
                 .addFilterBefore(AccessLogFilter.principalCapture(), SecurityWebFiltersOrder.AUTHORIZATION)
