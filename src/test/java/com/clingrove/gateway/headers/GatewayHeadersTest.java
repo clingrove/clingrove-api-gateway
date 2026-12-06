@@ -20,9 +20,16 @@ import reactor.core.publisher.Mono;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
 
-/** Request and response headers (CLG-103) with a mock downstream; HSTS off by default. */
+/**
+ * Request and response headers (CLG-103) with a mock downstream; HSTS off by default. CSP allows
+ * the configured Keycloak origin (application.yml default) for connect-src and frame-src (CLG-144).
+ */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "management.server.port=0")
 class GatewayHeadersTest {
+
+    private static final String CSP = "default-src 'self'; connect-src 'self' http://127.0.0.1:8180; "
+            + "frame-src 'self' http://127.0.0.1:8180; frame-ancestors 'none'; object-src 'none'; "
+            + "base-uri 'self'";
 
     private static final AtomicReference<io.netty.handler.codec.http.HttpHeaders> seen =
             new AtomicReference<>();
@@ -87,7 +94,7 @@ class GatewayHeadersTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + TestJwks.validToken())
                 .exchange()
                 .expectStatus().isOk()
-                .expectHeader().valueEquals("Content-Security-Policy", GatewayResponseHeadersWriter.CSP)
+                .expectHeader().valueEquals("Content-Security-Policy", CSP)
                 .expectHeader().valueEquals("X-Content-Type-Options", "nosniff")
                 .expectHeader().valueEquals("X-Frame-Options", "DENY")
                 .expectHeader().valueEquals("Referrer-Policy", "no-referrer")
@@ -100,7 +107,7 @@ class GatewayHeadersTest {
         client().get().uri("/api/v1/echo/me")
                 .exchange()
                 .expectStatus().isUnauthorized()
-                .expectHeader().valueEquals("Content-Security-Policy", GatewayResponseHeadersWriter.CSP)
+                .expectHeader().valueEquals("Content-Security-Policy", CSP)
                 .expectHeader().valueEquals("X-Content-Type-Options", "nosniff")
                 .expectHeader().valueEquals("X-Frame-Options", "DENY")
                 .expectHeader().valueEquals("Referrer-Policy", "no-referrer")
@@ -112,7 +119,7 @@ class GatewayHeadersTest {
     void nonApiResponseHasNoCacheControl() {
         client().get().uri("/index.html")
                 .exchange()
-                .expectHeader().valueEquals("Content-Security-Policy", GatewayResponseHeadersWriter.CSP)
+                .expectHeader().valueEquals("Content-Security-Policy", CSP)
                 .expectHeader().valueEquals("X-Content-Type-Options", "nosniff")
                 .expectHeader().valueEquals("X-Frame-Options", "DENY")
                 .expectHeader().valueEquals("Referrer-Policy", "no-referrer")
