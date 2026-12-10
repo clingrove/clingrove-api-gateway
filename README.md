@@ -13,18 +13,25 @@ app and the platform app (CLG-125) are below.
 
 ## Host-based routes
 
-From LLD-TA-01 §10.1 (CLG-125). Two hosts on port 8080; each gets its own web app and its own API.
+From LLD-TA-01 §10.1 (CLG-125) and LLD-PAT-90 §5 / LLD-PAT-02 §4.3-4.4 (CLG-175). Three hosts on
+port 8080: the clinic app, the platform app and public patient intake.
 Roles come from the token's flat `roles` claim; `/api/**` is deny by default (A3).
 
 | Host | Path | Back end | Auth |
 |------|------|----------|------|
 | app (`app.localhost`) | `/api/v1/admin/**` | tenant-admin | JWT, role `ORG_ADMIN` (else 403) |
-| app | `/api/v1/platform/**` | none | 404 (cross-host) |
+| app | `/api/v1/admin/patient-settings/**` | patient | JWT, role `ORG_ADMIN` |
+| app | `POST /api/v1/patients/*/reactivate` | patient | JWT, `RECEPTIONIST` or `ORG_ADMIN` (service checks the rest) |
+| app | `/api/v1/patients/**` | patient | JWT, `RECEPTIONIST` all methods; `DOCTOR` GET only |
+| app | `POST /api/v1/scan-sessions/*/upload` | patient | none at the gateway (pairing token checked by patient); body max 8 MB |
+| app | `/api/v1/platform/**`, `/api/v1/public/intake/**` | none | 404 (cross-host) |
 | app | `/**` (not `/api`) | web-clinic | none (static) |
 | platform (`platform.localhost`) | `/api/v1/platform/**` | tenant-admin | JWT, role `SUPER_USER` (else 403) |
 | platform | other `/api/**` (e.g. `/api/v1/admin/**`) | none | 404 (cross-host) |
 | platform | `/**` (not `/api`) | web-platform | none (static) |
 | platform | anything, client IP not allowed | none | 404 (not 403, so the host does not reveal itself) |
+| intake (`intake.localhost`) | `/api/v1/public/intake/**` | patient | none; `Authorization` and `X-Clingrove-Org-Id` stripped; 2 req/s burst 10 per client IP (429); body max 64 KB (413) |
+| intake | anything else | none | 404 |
 
 - The 404s come from `HostAccessFilter` before authentication, as Problem Details
   `common.not-found`, so they look the same as an unknown path. The role checks are the
@@ -39,7 +46,9 @@ Roles come from the token's flat `roles` claim; `/api/**` is deny by default (A3
 |----------|--------------|---------|
 | `clingrove.gateway.hosts.app` | `GATEWAY_HOST_APP` | `app.localhost` |
 | `clingrove.gateway.hosts.platform` | `GATEWAY_HOST_PLATFORM` | `platform.localhost` |
+| `clingrove.gateway.hosts.intake` | `GATEWAY_HOST_INTAKE` | `intake.localhost` |
 | `clingrove.gateway.backends.tenant-admin` | `TENANT_ADMIN_URI` | `http://tenant-admin:8080` |
+| `clingrove.gateway.backends.patient` | `PATIENT_URI` | `http://patient:8080` |
 | `clingrove.gateway.backends.web-clinic` | `WEB_CLINIC_URI` | `http://web-clinic:8080` |
 | `clingrove.gateway.backends.web-platform` | `WEB_PLATFORM_URI` | `http://web-platform:8080` |
 | `clingrove.gateway.platform.allowed-cidrs` | `PLATFORM_ALLOWED_CIDRS` | `127.0.0.1/32,::1/128` (empty = nobody) |

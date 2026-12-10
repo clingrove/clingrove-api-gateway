@@ -48,6 +48,39 @@ spring:
               predicates:
                 - Host=${clingrove.gateway.hosts.app},${clingrove.gateway.hosts.app}:*
                 - Path=/api/v1/admin/**
+            # Patient service on the app host (CLG-175, LLD-PAT-90 §5). Patient settings come
+            # before app-admin-api, which would otherwise send /api/v1/admin/** to tenant-admin.
+            - id: app-patient-settings
+              uri: ${clingrove.gateway.backends.patient}
+              order: -1
+              predicates:
+                - Host=${clingrove.gateway.hosts.app},${clingrove.gateway.hosts.app}:*
+                - Path=/api/v1/admin/patient-settings/**
+            - id: app-patients
+              uri: ${clingrove.gateway.backends.patient}
+              predicates:
+                - Host=${clingrove.gateway.hosts.app},${clingrove.gateway.hosts.app}:*
+                - Path=/api/v1/patients/**
+            # Scan upload from the phone: no token at the gateway, the pairing token is checked by
+            # patient-service (GatewaySecurityConfig.PUBLIC_PATHS).
+            - id: app-scan-upload
+              uri: ${clingrove.gateway.backends.patient}
+              predicates:
+                - Host=${clingrove.gateway.hosts.app},${clingrove.gateway.hosts.app}:*
+                - Path=/api/v1/scan-sessions/*/upload
+                - Method=POST
+              metadata:
+                max-request-size: 8MB
+            # Patient intake host (CLG-175, LLD-PAT-02 §4.3-4.4): public, only this path (others
+            # 404 in HostAccessFilter, which also strips Authorization and X-Clingrove-Org-Id).
+            - id: intake-api
+              uri: ${clingrove.gateway.backends.patient}
+              predicates:
+                - Host=${clingrove.gateway.hosts.intake},${clingrove.gateway.hosts.intake}:*
+                - Path=/api/v1/public/intake/**
+              metadata:
+                max-request-size: 64KB
+                rate-limit: intake      # RateLimitFilter: clingrove.rate-limit.intake per client IP
             - id: platform-api
               uri: ${clingrove.gateway.backends.tenant-admin}
               predicates:
@@ -73,9 +106,11 @@ clingrove:
     hosts:
       app: ${GATEWAY_HOST_APP:app.localhost}
       platform: ${GATEWAY_HOST_PLATFORM:platform.localhost}
+      intake: ${GATEWAY_HOST_INTAKE:intake.localhost}   # public patient intake (CLG-175)
     # Back ends behind the host routes (CLG-125).
     backends:
       tenant-admin: ${TENANT_ADMIN_URI:http://tenant-admin:8080}
+      patient: ${PATIENT_URI:http://patient:8080}
       web-clinic: ${WEB_CLINIC_URI:http://web-clinic:8080}
       web-platform: ${WEB_PLATFORM_URI:http://web-platform:8080}
     # Platform host only from these client IPs (CIDR, comma-separated); others get 404. Empty =
@@ -101,6 +136,9 @@ clingrove:
     anonymous:                # key = client IP from the connection
       capacity: 20
       refill-per-second: 10
+    intake:                   # intake host (CLG-175), key = client IP from the connection
+      capacity: 10            # burst
+      refill-per-second: 2
     cache:
       max-keys: 100000        # buckets kept in memory (bounded Caffeine cache)
       idle-expiry: 10m        # a bucket unused this long is dropped
@@ -110,6 +148,20 @@ clingrove:
   # an /api/** request matching no rule gets 403. Roles: ORG_ADMIN, CENTER_ADMIN, DOCTOR, NURSE,
   # RECEPTIONIST, BILLING_CLERK, LAB, SUPER_USER.
   access-rules:
+    # Patient service (CLG-175, LLD-PAT-90 §5). Reactivate before /api/v1/patients/**; the
+    # service checks the rest. Scan upload and the intake host need no token (no rule here).
+    - path: /api/v1/patients/*/reactivate
+      methods: [POST]
+      roles: [RECEPTIONIST, ORG_ADMIN]
+    - path: /api/v1/patients/**
+      methods: [GET]
+      roles: [RECEPTIONIST, DOCTOR]
+    - path: /api/v1/patients/**
+      methods: [HEAD, POST, PUT, PATCH, DELETE]
+      roles: [RECEPTIONIST]
+    - path: /api/v1/admin/patient-settings/**
+      methods: [GET, HEAD, POST, PUT, PATCH, DELETE]
+      roles: [ORG_ADMIN]
     # Host routes (CLG-125): tenant admin on the app host, platform API on the platform host.
     - path: /api/v1/admin/**
       methods: [GET, HEAD, POST, PUT, PATCH, DELETE]

@@ -14,19 +14,21 @@ public record HostRoutingProperties(Hosts hosts, Platform platform) {
 
     public HostRoutingProperties {
         if (hosts == null) {
-            throw new IllegalArgumentException("clingrove.gateway.hosts.app and .platform must be set");
+            throw new IllegalArgumentException("clingrove.gateway.hosts.app, .platform and .intake must be set");
         }
         platform = platform == null ? new Platform(null, null) : platform;
     }
 
-    /** Host names (no port) of the clinic app and the platform app. */
-    public record Hosts(String app, String platform) {
+    /** Host names (no port) of the clinic app, the platform app and public patient intake (CLG-175). */
+    public record Hosts(String app, String platform, String intake) {
 
         public Hosts {
             app = required(app, "clingrove.gateway.hosts.app");
             platform = required(platform, "clingrove.gateway.hosts.platform");
-            if (app.equals(platform)) {
-                throw new IllegalArgumentException("clingrove.gateway.hosts.app and .platform must differ");
+            intake = required(intake, "clingrove.gateway.hosts.intake");
+            if (app.equals(platform) || app.equals(intake) || platform.equals(intake)) {
+                throw new IllegalArgumentException(
+                        "clingrove.gateway.hosts.app, .platform and .intake must differ");
             }
         }
 

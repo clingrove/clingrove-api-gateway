@@ -10,6 +10,8 @@ import org.slf4j.MDC;
 import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
+import org.springframework.cloud.gateway.route.Route;
+import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -41,6 +43,9 @@ import reactor.core.publisher.Mono;
  * key has a Bucket4j token bucket in a bounded Caffeine cache. Over the limit: 429 Problem Details
  * ({@code common.rate-limited}, CLG-106) with {@code Retry-After}, the downstream is not called, and one structured log line is written.
  * Login throttling is Keycloak's job.
+ *
+ * <p>A route with metadata {@code rate-limit: intake} (the public intake host, CLG-175) uses its
+ * own, lower limit {@code clingrove.rate-limit.intake}, always keyed on the client IP.
  */
 public class RateLimitFilter implements GlobalFilter, Ordered {
 
@@ -48,6 +53,9 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
     public static final int ORDER = Ordered.HIGHEST_PRECEDENCE + 10;
 
     static final String CORRELATION_HEADER = "X-Correlation-Id";
+
+    /** Route metadata key choosing a limit; the only value is {@code intake}. */
+    public static final String RATE_LIMIT_METADATA = "rate-limit";
 
     private static final Logger log = LoggerFactory.getLogger(RateLimitFilter.class);
 
@@ -66,11 +74,14 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        return ReactiveSecurityContextHolder.getContext()
-                .map(SecurityContext::getAuthentication)
-                .filter(JwtAuthenticationToken.class::isInstance)
-                .map(auth -> RateLimitKey.user(subject((JwtAuthenticationToken) auth)))
-                .defaultIfEmpty(RateLimitKey.ip(clientIp(exchange.getRequest())))
+        Mono<RateLimitKey> keyMono = isIntakeRoute(exchange)
+                ? Mono.just(RateLimitKey.intake(clientIp(exchange.getRequest())))
+                : ReactiveSecurityContextHolder.getContext()
+                        .map(SecurityContext::getAuthentication)
+                        .filter(JwtAuthenticationToken.class::isInstance)
+                        .map(auth -> RateLimitKey.user(subject((JwtAuthenticationToken) auth)))
+                        .defaultIfEmpty(RateLimitKey.ip(clientIp(exchange.getRequest())));
+        return keyMono
                 .flatMap(key -> {
                     ConsumptionProbe probe = bucket(key).tryConsumeAndReturnRemaining(1);
                     if (probe.isConsumed()) {
@@ -80,13 +91,21 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
                 });
     }
 
+    private static boolean isIntakeRoute(ServerWebExchange exchange) {
+        Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
+        return route != null && "intake".equals(String.valueOf(route.getMetadata().get(RATE_LIMIT_METADATA)));
+    }
+
     Bucket bucket(RateLimitKey key) {
         return buckets.get(key.cacheKey(), k -> newBucket(key.type()));
     }
 
     private Bucket newBucket(RateLimitKey.Type type) {
-        RateLimitProperties.Limit limit =
-                type == RateLimitKey.Type.USER ? properties.user() : properties.anonymous();
+        RateLimitProperties.Limit limit = switch (type) {
+            case USER -> properties.user();
+            case IP -> properties.anonymous();
+            case INTAKE -> properties.intake();
+        };
         return Bucket.builder()
                 .addLimit(Bandwidth.builder()
                         .capacity(limit.capacity())
@@ -113,7 +132,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
             LoggingEventBuilder event = log.atWarn()
                     .addKeyValue("event", "RATE_LIMITED")
                     .addKeyValue("keyType", key.type().label());
-            if (key.type() == RateLimitKey.Type.IP) {
+            if (key.type() != RateLimitKey.Type.USER) {
                 event = event.addKeyValue("clientIp", key.value());
             }
             event.addKeyValue("path", request.getPath().value())   // path only, no query string
@@ -156,7 +175,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
     record RateLimitKey(Type type, String value) {
 
         enum Type {
-            USER("user"), IP("ip");
+            USER("user"), IP("ip"), INTAKE("intake");
 
             private final String label;
 
@@ -175,6 +194,11 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
         static RateLimitKey ip(String ip) {
             return new RateLimitKey(Type.IP, ip);
+        }
+
+        /** Client IP on the intake host: a bucket separate from the general anonymous one. */
+        static RateLimitKey intake(String ip) {
+            return new RateLimitKey(Type.INTAKE, ip);
         }
 
         String cacheKey() {
