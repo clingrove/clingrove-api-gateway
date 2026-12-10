@@ -15,15 +15,17 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record RateLimitProperties(
         Limit user,
         Limit anonymous,
+        Limit intake,
         Cache cache) {
 
     public RateLimitProperties {
-        if (user == null || anonymous == null || cache == null) {
+        if (user == null || anonymous == null || intake == null || cache == null) {
             throw new IllegalArgumentException(
-                    "clingrove.rate-limit needs user, anonymous and cache (see application.yml)");
+                    "clingrove.rate-limit needs user, anonymous, intake and cache (see application.yml)");
         }
         user.validate("user");
         anonymous.validate("anonymous");
+        intake.validate("intake");
         cache.validate();
     }
 

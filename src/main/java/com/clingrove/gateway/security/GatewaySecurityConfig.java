@@ -8,6 +8,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
@@ -23,8 +24,13 @@ import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.authentication.ReactiveJwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.ReactiveJwtGrantedAuthoritiesConverterAdapter;
+import org.springframework.security.oauth2.server.resource.web.server.authentication.ServerBearerTokenAuthenticationConverter;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.authentication.ServerAuthenticationConverter;
 import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
+import org.springframework.security.web.server.util.matcher.OrServerWebExchangeMatcher;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 
 import com.clingrove.gateway.error.GatewaySecurityErrorHandlers;
 import com.clingrove.gateway.headers.GatewayResponseHeadersWriter;
@@ -43,6 +49,10 @@ import reactor.core.publisher.Mono;
  * <p>After authentication, {@code /api/**} goes through the role rules in
  * {@code clingrove.access-rules} (CLG-102): no matching rule -> 403.
  *
+ * <p>Public API paths (CLG-175) need no token and are not role-checked: the patient intake API
+ * (its host strips Authorization, see HostAccessFilter) and the scan upload, whose pairing token
+ * patient-service checks. A bearer header there is not read, only relayed.
+ *
  * <p>Response headers (CLG-103, A4) come from {@link GatewayResponseHeadersWriter}; the Spring
  * Security defaults it replaces are switched off so each header has one fixed value.
  */
@@ -53,6 +63,11 @@ public class GatewaySecurityConfig {
     static final Duration CLOCK_SKEW = Duration.ofSeconds(30);
     static final String ROLES_CLAIM = "roles";
 
+    /** No token at the gateway (CLG-175): matched before the role rules. */
+    static final ServerWebExchangeMatcher PUBLIC_PATHS = new OrServerWebExchangeMatcher(
+            ServerWebExchangeMatchers.pathMatchers("/api/v1/public/intake/**"),
+            ServerWebExchangeMatchers.pathMatchers(HttpMethod.POST, "/api/v1/scan-sessions/*/upload"));
+
     @Bean
     SecurityWebFilterChain gatewaySecurity(ServerHttpSecurity http, ReactiveJwtDecoder jwtDecoder,
             AccessRulesProperties accessRules,
@@ -61,9 +76,12 @@ public class GatewaySecurityConfig {
         var roleRules = new AccessRulesAuthorizationManager(accessRules.accessRules());
         return http
                 .authorizeExchange(exchanges -> exchanges
+                        .matchers(PUBLIC_PATHS).permitAll()
                         .pathMatchers("/api/**").access(roleRules)   // deny by default
                         .anyExchange().permitAll())   // web apps (static, CLG-125)
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .bearerTokenConverter(bearerTokenConverter())
+                        .jwt(jwt -> jwt
                         .jwtDecoder(jwtDecoder)
                         .jwtAuthenticationConverter(rolesAuthenticationConverter()))
                         .authenticationEntryPoint(errorHandlers.entryPoint())
@@ -104,6 +122,13 @@ public class GatewaySecurityConfig {
                 new JwtIssuerValidator(issuerUri),
                 new JwtClaimValidator<List<String>>(JwtClaimNames.AUD,
                         aud -> aud != null && aud.contains(audience)));
+    }
+
+    /** Reads the bearer token, except on {@link #PUBLIC_PATHS}, where it is not checked. */
+    static ServerAuthenticationConverter bearerTokenConverter() {
+        ServerBearerTokenAuthenticationConverter bearer = new ServerBearerTokenAuthenticationConverter();
+        return exchange -> PUBLIC_PATHS.matches(exchange)
+                .flatMap(match -> match.isMatch() ? Mono.empty() : bearer.convert(exchange));
     }
 
     /** Flat claim "roles" -> ROLE_&lt;value&gt;; no scope or other prefixless authorities. */

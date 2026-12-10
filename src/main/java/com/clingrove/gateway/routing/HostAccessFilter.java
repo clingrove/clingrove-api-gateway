@@ -1,6 +1,7 @@
 package com.clingrove.gateway.routing;
 
 import com.clingrove.gateway.error.ProblemDetailsWriter;
+import com.clingrove.gateway.headers.ClientHeaderStripFilter;
 import com.clingrove.gateway.headers.GatewayResponseHeadersWriter;
 import com.clingrove.gateway.logging.AccessLogFilter;
 import com.clingrove.platform.error.api.CommonErrorCodes;
@@ -11,6 +12,7 @@ import java.util.Locale;
 import java.util.Optional;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.Ordered;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
@@ -26,8 +28,12 @@ import reactor.core.publisher.Mono;
  * <ul>
  *   <li>platform host from a client IP outside {@code clingrove.gateway.platform.allowed-cidrs};
  *   <li>platform host, an {@code /api/**} path outside {@code /api/v1/platform/**};
- *   <li>app host, a path under {@code /api/v1/platform/**}.
+ *   <li>app host, a path under {@code /api/v1/platform/**} or {@code /api/v1/public/intake/**};
+ *   <li>intake host (CLG-175), any path outside {@code /api/v1/public/intake/**}.
  * </ul>
+ *
+ * <p>On the intake host (public, no authentication) {@code Authorization} and
+ * {@code X-Clingrove-Org-Id} are removed here, before Spring Security sees the request.
  *
  * <p>Role checks stay in {@code clingrove.access-rules} (deny by default). The client IP is the
  * TCP peer; X-Forwarded-For is used only when the peer is a configured trusted proxy. Runs after
@@ -41,9 +47,11 @@ public class HostAccessFilter implements WebFilter, Ordered {
     public static final int ORDER = AccessLogFilter.ORDER + 1;
 
     static final String PLATFORM_API = "/api/v1/platform";
+    static final String INTAKE_API = "/api/v1/public/intake";
 
     private final String appHost;
     private final String platformHost;
+    private final String intakeHost;
     private final List<CidrMatcher> allowed;
     private final List<CidrMatcher> trustedProxies;
     private final ProblemDetailsWriter problemWriter;
@@ -53,6 +61,7 @@ public class HostAccessFilter implements WebFilter, Ordered {
             GatewayResponseHeadersWriter headersWriter) {
         this.appHost = properties.hosts().app();
         this.platformHost = properties.hosts().platform();
+        this.intakeHost = properties.hosts().intake();
         this.allowed = properties.platform().allowedMatchers();
         this.trustedProxies = properties.platform().trustedProxyMatchers();
         this.problemWriter = problemWriter;
@@ -71,7 +80,17 @@ public class HostAccessFilter implements WebFilter, Ordered {
             if (under(path, "/api") && !under(path, PLATFORM_API)) {
                 return notFound(exchange);
             }
-        } else if (appHost.equals(host) && under(path, PLATFORM_API)) {
+        } else if (intakeHost.equals(host)) {
+            if (!under(path, INTAKE_API)) {
+                return notFound(exchange);
+            }
+            return chain.filter(exchange.mutate()
+                    .request(r -> r.headers(h -> {
+                        h.remove(HttpHeaders.AUTHORIZATION);
+                        h.remove(ClientHeaderStripFilter.ORG_ID);
+                    }))
+                    .build());
+        } else if (appHost.equals(host) && (under(path, PLATFORM_API) || under(path, INTAKE_API))) {
             return notFound(exchange);
         }
         return chain.filter(exchange);
