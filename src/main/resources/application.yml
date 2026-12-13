@@ -61,6 +61,15 @@ spring:
               predicates:
                 - Host=${clingrove.gateway.hosts.app},${clingrove.gateway.hosts.app}:*
                 - Path=/api/v1/patients/**
+            # ID scan, desk side: create the pairing session and poll it (receptionist token,
+            # see clingrove.access-rules). One path segment only, so the phone's upload below
+            # keeps its own route and size limit.
+            - id: app-scan-sessions
+              uri: ${clingrove.gateway.backends.patient}
+              predicates:
+                - Host=${clingrove.gateway.hosts.app},${clingrove.gateway.hosts.app}:*
+                - Path=/api/v1/scan-sessions,/api/v1/scan-sessions/*
+                - Method=GET,POST
             # Scan upload from the phone: no token at the gateway, the pairing token is checked by
             # patient-service (GatewaySecurityConfig.PUBLIC_PATHS).
             - id: app-scan-upload
@@ -158,6 +167,14 @@ clingrove:
       roles: [RECEPTIONIST, DOCTOR]
     - path: /api/v1/patients/**
       methods: [HEAD, POST, PUT, PATCH, DELETE]
+      roles: [RECEPTIONIST]
+    # ID scan, desk side: create the pairing session, then poll it. The phone's upload
+    # (/api/v1/scan-sessions/*/upload) is a public path and matches neither rule.
+    - path: /api/v1/scan-sessions
+      methods: [POST]
+      roles: [RECEPTIONIST]
+    - path: /api/v1/scan-sessions/*
+      methods: [GET]
       roles: [RECEPTIONIST]
     - path: /api/v1/admin/patient-settings/**
       methods: [GET, HEAD, POST, PUT, PATCH, DELETE]
