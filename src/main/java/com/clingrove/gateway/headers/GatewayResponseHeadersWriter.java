@@ -18,7 +18,8 @@ import reactor.core.publisher.Mono;
  *
  * <p>The CSP is built once at startup (CLG-144): only the Keycloak origin
  * ({@code clingrove.gateway.csp.auth-origin}) is allowed, and only for connect-src (OIDC
- * discovery/token) and frame-src (silent-refresh iframe). Created as one bean by
+ * discovery/token) and frame-src (silent-refresh iframe). img-src also allows data: images: the
+ * clinic app draws its QR codes (ID scan pairing, check-in sheet) as data URLs. Created as one bean by
  * {@link GatewayHeadersConfig}.
  */
 public final class GatewayResponseHeadersWriter implements ServerHttpHeadersWriter {
@@ -40,7 +41,7 @@ public final class GatewayResponseHeadersWriter implements ServerHttpHeadersWrit
     /** The Content-Security-Policy value for the given auth origin. */
     public static String csp(String authOrigin) {
         String origin = requireOrigin(authOrigin);
-        return "default-src 'self'; connect-src 'self' " + origin + "; frame-src 'self' " + origin
+        return "default-src 'self'; img-src 'self' data:; connect-src 'self' " + origin + "; frame-src 'self' " + origin
                 + "; frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
     }
 
