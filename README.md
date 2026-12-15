@@ -23,6 +23,7 @@ Roles come from the token's flat `roles` claim; `/api/**` is deny by default (A3
 | app | `/api/v1/admin/patient-settings/**` | patient | JWT, role `ORG_ADMIN` |
 | app | `POST /api/v1/patients/*/reactivate` | patient | JWT, `RECEPTIONIST` or `ORG_ADMIN` (service checks the rest) |
 | app | `/api/v1/patients/**` | patient | JWT, `RECEPTIONIST` all methods; `DOCTOR` GET only |
+| app | `POST /api/v1/scan-sessions`, `GET /api/v1/scan-sessions/*` | patient | JWT, role `RECEPTIONIST` (else 403); ID scan, desk side |
 | app | `POST /api/v1/scan-sessions/*/upload` | patient | none at the gateway (pairing token checked by patient); body max 8 MB |
 | app | `/api/v1/platform/**`, `/api/v1/public/intake/**` | none | 404 (cross-host) |
 | app | `/**` (not `/api`) | web-clinic | none (static) |
@@ -96,6 +97,9 @@ clingrove:
   unknown role stops the gateway with a message naming the rule, e.g.
   `Invalid clingrove.access-rules[3]: unknown role(s) [SURGEON] ...`.
 - No token or a bad token is still 401; a valid token without a matching rule or role is 403.
+- ID scan, desk side: `POST /api/v1/scan-sessions` and `GET /api/v1/scan-sessions/*` allow
+  `RECEPTIONIST` only. The phone's `POST /api/v1/scan-sessions/*/upload` is a public path and
+  matches neither rule.
 
 ## Size limits and timeouts
 
