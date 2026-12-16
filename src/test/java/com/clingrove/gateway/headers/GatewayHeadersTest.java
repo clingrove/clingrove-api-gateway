@@ -27,7 +27,7 @@ import reactor.netty.http.server.HttpServer;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "management.server.port=0")
 class GatewayHeadersTest {
 
-    private static final String CSP = "default-src 'self'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:8180; "
+    private static final String CSP = "default-src 'self'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8180; "
             + "frame-src 'self' http://127.0.0.1:8180; frame-ancestors 'none'; object-src 'none'; "
             + "base-uri 'self'";
 

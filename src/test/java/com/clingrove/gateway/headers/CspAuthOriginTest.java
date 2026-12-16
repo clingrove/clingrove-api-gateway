@@ -18,7 +18,7 @@ class CspAuthOriginTest {
     void validOriginBuildsPolicy() {
         runner.withPropertyValues("clingrove.gateway.csp.auth-origin=https://auth.example.com:8443")
                 .run(ctx -> assertThat(ctx.getBean(GatewayResponseHeadersWriter.class).csp())
-                        .isEqualTo("default-src 'self'; img-src 'self' data:; connect-src 'self' https://auth.example.com:8443; "
+                        .isEqualTo("default-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://auth.example.com:8443; "
                                 + "frame-src 'self' https://auth.example.com:8443; frame-ancestors 'none'; "
                                 + "object-src 'none'; base-uri 'self'"));
     }
