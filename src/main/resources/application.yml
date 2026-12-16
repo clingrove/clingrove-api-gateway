@@ -162,6 +162,11 @@ clingrove:
     - path: /api/v1/patients/*/reactivate
       methods: [POST]
       roles: [RECEPTIONIST, ORG_ADMIN]
+    # Search is a read sent as POST (personal data stays out of the URL): doctors search too
+    # (LLD-PAT-01 §4.4); the service limits them to patients of their token's centers (PAT-D21).
+    - path: /api/v1/patients/search
+      methods: [POST]
+      roles: [RECEPTIONIST, DOCTOR]
     - path: /api/v1/patients/**
       methods: [GET]
       roles: [RECEPTIONIST, DOCTOR]
