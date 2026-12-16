@@ -95,6 +95,8 @@ class PatientRoutesTest {
                 Arguments.of("DELETE", "/api/v1/patients/42", "RECEPTIONIST"),
                 Arguments.of("GET", "/api/v1/patients/42", "DOCTOR"),
                 Arguments.of("GET", "/api/v1/patients", "DOCTOR"),
+                Arguments.of("POST", "/api/v1/patients/search", "RECEPTIONIST"),
+                Arguments.of("POST", "/api/v1/patients/search", "DOCTOR"),
                 Arguments.of("GET", "/api/v1/admin/patient-settings", "ORG_ADMIN"),
                 Arguments.of("PUT", "/api/v1/admin/patient-settings/fields", "ORG_ADMIN"));
     }
@@ -115,6 +117,11 @@ class PatientRoutesTest {
                 Arguments.of("POST", "/api/v1/patients/42/reactivate", "DOCTOR"),
                 Arguments.of("POST", "/api/v1/patients/42/reactivate", "NURSE"),
                 Arguments.of("POST", "/api/v1/patients", "DOCTOR"),
+                Arguments.of("POST", "/api/v1/patients/provisional", "DOCTOR"),
+                Arguments.of("POST", "/api/v1/patients/search/x", "DOCTOR"),
+                Arguments.of("PUT", "/api/v1/patients/search", "DOCTOR"),
+                Arguments.of("POST", "/api/v1/patients/search", "NURSE"),
+                Arguments.of("POST", "/api/v1/patients/search", "ORG_ADMIN"),
                 Arguments.of("PUT", "/api/v1/patients/42", "DOCTOR"),
                 Arguments.of("DELETE", "/api/v1/patients/42", "DOCTOR"),
                 Arguments.of("GET", "/api/v1/patients/42", "NURSE"),
