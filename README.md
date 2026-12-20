@@ -199,6 +199,17 @@ Port 8081 is not published. The image runs as a non-root user and has a `HEALTHC
 `docker build` (no push) and gitleaks. It reads GitHub Packages with the org secrets
 `GPR_READ_USER` / `GPR_READ_TOKEN`, as in the platform lib repos.
 
+## Release
+
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml` (the shared
+`clingrove-build-plugin` service-release workflow), which publishes
+`ghcr.io/clingrove/clingrove-api-gateway:X.Y.Z` and `:sha-<short>`.
+To check before tagging, from clingrove-infra:
+
+```
+scripts/release/release.sh gateway X.Y.Z --dry-run
+```
+
 ## Design decisions
 
 The gateway follows the E3 decisions **A1-A8** and **G2** (Epic E3 · Gateway on the Clingrove

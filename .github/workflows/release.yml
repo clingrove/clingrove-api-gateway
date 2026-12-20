@@ -1,0 +1,13 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  release:
+    permissions:
+      contents: read
+      packages: write
+    uses: clingrove/clingrove-build-plugin/.github/workflows/service-release.yml@v1
+    secrets: inherit   # passes GPR_READ_USER / GPR_READ_TOKEN
