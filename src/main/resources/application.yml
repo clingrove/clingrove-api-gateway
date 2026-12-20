@@ -80,8 +80,8 @@ spring:
                 - Method=POST
               metadata:
                 max-request-size: 8MB
-            # Patient intake host (CLG-175, LLD-PAT-02 §4.3-4.4): public, only this path (others
-            # 404 in HostAccessFilter, which also strips Authorization and X-Clingrove-Org-Id).
+            # Patient intake host (CLG-175, LLD-PAT-02 §4.3-4.4): public; the only API path (other
+            # /api/** 404 in HostAccessFilter, which also strips Authorization and X-Clingrove-Org-Id).
             - id: intake-api
               uri: ${clingrove.gateway.backends.patient}
               predicates:
@@ -108,6 +108,13 @@ spring:
               predicates:
                 - Host=${clingrove.gateway.hosts.platform},${clingrove.gateway.hosts.platform}:*
                 - Path=/**
+            # Intake web app (CLG-247): GET/HEAD only, /api/** stays 404 (HostAccessFilter).
+            - id: web-intake
+              uri: ${clingrove.gateway.backends.web-intake}
+              order: 100
+              predicates:
+                - Host=${clingrove.gateway.hosts.intake},${clingrove.gateway.hosts.intake}:*
+                - Path=/**
 
 clingrove:
   gateway:
@@ -122,6 +129,7 @@ clingrove:
       patient: ${PATIENT_URI:http://patient:8080}
       web-clinic: ${WEB_CLINIC_URI:http://web-clinic:8080}
       web-platform: ${WEB_PLATFORM_URI:http://web-platform:8080}
+      web-intake: ${WEB_INTAKE_URI:http://web-intake:8080}
     # Platform host only from these client IPs (CIDR, comma-separated); others get 404. Empty =
     # nobody. trusted-proxies: proxies whose X-Forwarded-For is believed (empty = none).
     platform:

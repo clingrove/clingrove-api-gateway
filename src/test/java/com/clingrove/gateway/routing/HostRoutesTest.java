@@ -88,6 +88,7 @@ class HostRoutesTest {
         get(port, APP, "/patients/42", anonymous()).expectStatus().isOk()
                 .expectBody(String.class).isEqualTo("web-clinic");
         stubs.webPlatform.verify(0, anyRequestedFor(anyUrl()));
+        stubs.webIntake.verify(0, anyRequestedFor(anyUrl()));
     }
 
     @Test
