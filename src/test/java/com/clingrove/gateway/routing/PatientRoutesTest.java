@@ -5,6 +5,7 @@ import static com.clingrove.gateway.routing.HostRouteStubs.INTAKE;
 import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -217,15 +218,60 @@ class PatientRoutesTest {
     }
 
     @Test
-    void otherPathsOnIntakeHostAre404() {
+    void otherApiPathsOnIntakeHostAre404() {
         call(HttpMethod.GET, INTAKE, "/api/v1/patients", null, "RECEPTIONIST").expectStatus().isNotFound()
                 .expectBody().jsonPath("$.code").isEqualTo("common.not-found");
         call(HttpMethod.GET, INTAKE, "/api/v1/patients", null, NO_TOKEN).expectStatus().isNotFound();
-        call(HttpMethod.GET, INTAKE, "/", null, NO_TOKEN).expectStatus().isNotFound();
+        call(HttpMethod.GET, INTAKE, "/api", null, NO_TOKEN).expectStatus().isNotFound();
+        call(HttpMethod.HEAD, INTAKE, "/api/v1/admin/centers", null, NO_TOKEN).expectStatus().isNotFound();
         call(HttpMethod.POST, INTAKE, "/api/v1/scan-sessions/s1/upload", new byte[1], NO_TOKEN)
                 .expectStatus().isNotFound();
         stubs.patient.verify(0, anyRequestedFor(anyUrl()));
+        stubs.tenantAdmin.verify(0, anyRequestedFor(anyUrl()));
         stubs.webClinic.verify(0, anyRequestedFor(anyUrl()));
+        stubs.webIntake.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    // --- intake web app (CLG-247) ---
+
+    @Test
+    void intakeWebIsServedByWebIntakeWithoutAuthAndStripsHeaders() {
+        WebTestClient.bindToServer().baseUrl("http://127.0.0.1:" + port).build()
+                .get().uri("/i/abc123")
+                .header(HttpHeaders.HOST, INTAKE + ":" + port)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-valid-token")
+                .header("X-Clingrove-Org-Id", ORG_ID)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class).isEqualTo("web-intake");
+        stubs.webIntake.verify(1, getRequestedFor(urlEqualTo("/i/abc123"))
+                .withHeader("Authorization", absent())
+                .withHeader("X-Clingrove-Org-Id", absent()));
+        stubs.patient.verify(0, anyRequestedFor(anyUrl()));
+        stubs.webClinic.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    void intakeWebRootAndHeadWithAndWithoutPort() {
+        call(HttpMethod.GET, INTAKE, "/", null, NO_TOKEN).expectStatus().isOk()
+                .expectBody(String.class).isEqualTo("web-intake");
+        call(HttpMethod.HEAD, INTAKE, "/assets/app.js", null, NO_TOKEN).expectStatus().isOk();
+        WebTestClient.bindToServer().baseUrl("http://127.0.0.1:" + port).build()
+                .get().uri("/")
+                .header(HttpHeaders.HOST, INTAKE)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class).isEqualTo("web-intake");
+        stubs.webIntake.verify(3, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    void otherMethodsOnIntakeWebAre404() {
+        call(HttpMethod.POST, INTAKE, "/", new byte[1], NO_TOKEN).expectStatus().isNotFound()
+                .expectBody().jsonPath("$.code").isEqualTo("common.not-found");
+        call(HttpMethod.PUT, INTAKE, "/i/abc123", new byte[1], NO_TOKEN).expectStatus().isNotFound();
+        call(HttpMethod.DELETE, INTAKE, "/i/abc123", null, NO_TOKEN).expectStatus().isNotFound();
+        stubs.webIntake.verify(0, anyRequestedFor(anyUrl()));
     }
 
     @Test

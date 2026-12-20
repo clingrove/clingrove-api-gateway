@@ -23,6 +23,7 @@ final class HostRouteStubs {
     final WireMockServer webClinic = stub("web-clinic");
     final WireMockServer webPlatform = stub("web-platform");
     final WireMockServer patient = stub("patient");
+    final WireMockServer webIntake = stub("web-intake");
 
     private static WireMockServer stub(String name) {
         WireMockServer server = new WireMockServer(options().bindAddress("127.0.0.1").dynamicPort());
@@ -42,16 +43,17 @@ final class HostRouteStubs {
         registry.add("clingrove.gateway.backends.tenant-admin", tenantAdmin::baseUrl);
         registry.add("clingrove.gateway.backends.web-clinic", webClinic::baseUrl);
         registry.add("clingrove.gateway.backends.web-platform", webPlatform::baseUrl);
+        registry.add("clingrove.gateway.backends.web-intake", webIntake::baseUrl);
     }
 
     void reset() {
-        for (WireMockServer s : List.of(tenantAdmin, webClinic, webPlatform, patient)) {
+        for (WireMockServer s : List.of(tenantAdmin, webClinic, webPlatform, patient, webIntake)) {
             s.resetRequests();
         }
     }
 
     void stop() {
-        for (WireMockServer s : List.of(tenantAdmin, webClinic, webPlatform, patient)) {
+        for (WireMockServer s : List.of(tenantAdmin, webClinic, webPlatform, patient, webIntake)) {
             s.stop();
         }
     }

@@ -13,6 +13,7 @@ import java.util.Optional;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
@@ -29,11 +30,14 @@ import reactor.core.publisher.Mono;
  *   <li>platform host from a client IP outside {@code clingrove.gateway.platform.allowed-cidrs};
  *   <li>platform host, an {@code /api/**} path outside {@code /api/v1/platform/**};
  *   <li>app host, a path under {@code /api/v1/platform/**} or {@code /api/v1/public/intake/**};
- *   <li>intake host (CLG-175), any path outside {@code /api/v1/public/intake/**}.
+ *   <li>intake host (CLG-175), an {@code /api/**} path outside {@code /api/v1/public/intake/**};
+ *   <li>intake host (CLG-247), a method other than GET or HEAD outside {@code /api/**}.
  * </ul>
  *
- * <p>On the intake host (public, no authentication) {@code Authorization} and
- * {@code X-Clingrove-Org-Id} are removed here, before Spring Security sees the request.
+ * <p>On the intake host (public, no authentication) the intake API goes to the patient service
+ * and GET/HEAD outside {@code /api/**} go to the intake web app (route {@code web-intake}).
+ * {@code Authorization} and {@code X-Clingrove-Org-Id} are removed here for every request that
+ * passes, before Spring Security sees it.
  *
  * <p>Role checks stay in {@code clingrove.access-rules} (deny by default). The client IP is the
  * TCP peer; X-Forwarded-For is used only when the peer is a configured trusted proxy. Runs after
@@ -81,7 +85,7 @@ public class HostAccessFilter implements WebFilter, Ordered {
                 return notFound(exchange);
             }
         } else if (intakeHost.equals(host)) {
-            if (!under(path, INTAKE_API)) {
+            if (!under(path, INTAKE_API) && (under(path, "/api") || !isGetOrHead(request))) {
                 return notFound(exchange);
             }
             return chain.filter(exchange.mutate()
@@ -137,6 +141,10 @@ public class HostAccessFilter implements WebFilter, Ordered {
         InetSocketAddress hostHeader = request.getHeaders().getHost();
         String host = hostHeader != null ? hostHeader.getHostString() : request.getURI().getHost();
         return host == null ? "" : host.toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean isGetOrHead(ServerHttpRequest request) {
+        return HttpMethod.GET.equals(request.getMethod()) || HttpMethod.HEAD.equals(request.getMethod());
     }
 
     static boolean under(String path, String prefix) {
