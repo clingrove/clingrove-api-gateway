@@ -16,7 +16,8 @@ import reactor.core.publisher.Mono;
  * <ul>
  *   <li>{@code X-Clingrove-Org-Id}: always stripped from external requests (LLD-PLT-03 §3.3).</li>
  *   <li>{@code X-Forwarded-*} and {@code Forwarded}: the gateway sets its own values
- *       ({@link GatewayForwardedHeadersFilter}); no trusted proxies are configured.</li>
+ *       ({@link GatewayForwardedHeadersFilter}). The client IP from trusted proxies is read
+ *       before this, by {@code ClientAddressFilter} (CLG-256).</li>
  * </ul>
  */
 @Component
