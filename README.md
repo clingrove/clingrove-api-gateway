@@ -37,8 +37,8 @@ Roles come from the token's flat `roles` claim; `/api/**` is deny by default (A3
 - The 404s come from `HostAccessFilter` before authentication, as Problem Details
   `common.not-found`, so they look the same as an unknown path. The role checks are the
   `/api/v1/admin/**` and `/api/v1/platform/**` rules in `clingrove.access-rules`.
-- Client IP for the allow-list: the TCP peer address. `X-Forwarded-For` is believed only when the
-  peer is in `trusted-proxies`; then the right-most entry that is not a trusted proxy is the client.
+- Client IP for the allow-list and the anonymous and intake rate limits: see
+  [Client IP behind a proxy](#client-ip-behind-a-proxy).
 - The existing filters (correlation ID, client header stripping incl. `X-Clingrove-Org-Id`, rate
   limiting, access log without query string, size limits and timeouts) apply to every route.
 - The echo dev routes (`/api/v1/echo/**`) have no Host predicate.
@@ -53,8 +53,37 @@ Roles come from the token's flat `roles` claim; `/api/**` is deny by default (A3
 | `clingrove.gateway.backends.web-clinic` | `WEB_CLINIC_URI` | `http://web-clinic:8080` |
 | `clingrove.gateway.backends.web-platform` | `WEB_PLATFORM_URI` | `http://web-platform:8080` |
 | `clingrove.gateway.platform.allowed-cidrs` | `PLATFORM_ALLOWED_CIDRS` | `127.0.0.1/32,::1/128` (empty = nobody) |
-| `clingrove.gateway.platform.trusted-proxies` | `PLATFORM_TRUSTED_PROXIES` | empty (no proxy trusted) |
+| `clingrove.gateway.platform.trusted-proxies` | `PLATFORM_TRUSTED_PROXIES` | empty (no proxy trusted); used by the platform allow-list and the rate limits |
 | `clingrove.gateway.csp.auth-origin` | `CSP_AUTH_ORIGIN` | `http://127.0.0.1:8180` |
+
+### Client IP behind a proxy
+
+`PLATFORM_TRUSTED_PROXIES` (CIDRs, comma-separated) lists the proxies in front of the gateway whose
+`X-Forwarded-For` is believed. Despite its name it now covers the platform allow-list **and** the
+anonymous and intake rate limits (CLG-256). One resolver (`ClientAddressResolver`) finds the
+client IP for all three:
+
+- Connection address not a trusted proxy: that address; `X-Forwarded-For` is ignored.
+- Trusted proxy: `X-Forwarded-For` is read from right to left (several header lines count as one
+  list) and the first address that is not a trusted proxy is the client. Entries further left are
+  written by the client and are never believed.
+- No or empty header, or only trusted proxies in it: the connection address.
+- IPv4 and IPv6 literals only (`[::1]` brackets allowed); a host name, a port or garbage is an
+  invalid entry. No DNS lookup is ever done on a header value.
+
+An invalid entry is handled per caller:
+
+- **Platform allow-list**: refused with 404, even when the proxy's own address is in
+  `PLATFORM_ALLOWED_CIDRS`.
+- **Rate limits** (anonymous on the app and platform hosts, intake): counted under the connection
+  address. Logged-in users are still counted by their JWT `sub`; the limit values are unchanged.
+
+Spring's own forwarded-header handling is off: `server.forward-headers-strategy: none` is set in
+`application.yml`. Left unset, Spring Boot turns on `native` by itself on Kubernetes (and Cloud
+Foundry, Heroku, SAP, Nomad, Azure App Service), and Reactor Netty then replaces the connection
+address with the left-most, client-written `X-Forwarded-For` entry before any gateway filter runs.
+The headers sent to the services (`X-Forwarded-For/Host/Proto/Port`) are still written by the
+gateway from the real connection (`GatewayForwardedHeadersFilter`).
 
 `clingrove.gateway.csp.auth-origin` is the Keycloak origin the web apps call (OIDC discovery,
 token, silent-refresh iframe). It is the only origin added to the Content-Security-Policy, and only

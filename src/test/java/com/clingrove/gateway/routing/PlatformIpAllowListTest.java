@@ -104,4 +104,45 @@ class PlatformIpAllowListTest {
             get(port, PLATFORM, "/", anonymous()).expectStatus().isNotFound();
         }
     }
+
+    /**
+     * CLG-256: the trusted proxy 127.0.0.1 is itself in the allowed range. An invalid
+     * X-Forwarded-For entry is still 404; the allow-list never falls back to the proxy address.
+     */
+    @Nested
+    @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
+            "management.server.port=0",
+            "clingrove.gateway.platform.allowed-cidrs=127.0.0.1/32,203.0.113.0/24",
+            "clingrove.gateway.platform.trusted-proxies=127.0.0.1/32"})
+    class InvalidForwardedForBehindAllowedProxy {
+
+        @DynamicPropertySource
+        static void props(DynamicPropertyRegistry registry) {
+            stubs.register(registry);
+        }
+
+        @Value("${local.server.port}")
+        int port;
+
+        @BeforeEach
+        void reset() {
+            stubs.reset();
+        }
+
+        @Test
+        void invalidEntryIs404() {
+            for (String bad : new String[] {"not-an-ip", "localhost", "203.0.113.7:443", "300.1.1.1",
+                    "203.0.113.7, garbage"}) {
+                getVia(port, PLATFORM, "/", bad, anonymous()).expectStatus().isNotFound()
+                        .expectBody().jsonPath("$.code").isEqualTo("common.not-found");
+            }
+            stubs.webPlatform.verify(0, anyRequestedFor(anyUrl()));
+        }
+
+        @Test
+        void allowedVisitorAndProxyWithoutHeaderAreServed() {
+            getVia(port, PLATFORM, "/", "203.0.113.7", anonymous()).expectStatus().isOk();
+            get(port, PLATFORM, "/", anonymous()).expectStatus().isOk();
+        }
+    }
 }

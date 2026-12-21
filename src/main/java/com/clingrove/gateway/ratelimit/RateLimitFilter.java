@@ -1,6 +1,6 @@
 package com.clingrove.gateway.ratelimit;
 
-import java.net.InetSocketAddress;
+import java.net.InetAddress;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
@@ -23,6 +23,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.web.server.ServerWebExchange;
 
 import com.clingrove.gateway.error.ProblemDetailsWriter;
+import com.clingrove.gateway.routing.ClientAddress;
 import com.clingrove.platform.core.correlation.CorrelationId;
 import com.clingrove.platform.core.logging.LogFields;
 import com.clingrove.platform.error.api.CommonErrorCodes;
@@ -39,13 +40,15 @@ import reactor.core.publisher.Mono;
  *
  * <p>Gateway global filters run inside the Spring Security web filter chain, so the token is
  * already checked here. Key: the JWT {@code sub} for an authenticated request, otherwise the
- * client IP of the TCP connection (never {@code X-Forwarded-For}, which a client can set). Each
+ * client IP from {@link ClientAddress} (CLG-256): the TCP peer, or the right-most X-Forwarded-For
+ * entry that is not a trusted proxy when the peer is one ({@code PLATFORM_TRUSTED_PROXIES}); with
+ * an invalid entry, the TCP peer. Each
  * key has a Bucket4j token bucket in a bounded Caffeine cache. Over the limit: 429 Problem Details
  * ({@code common.rate-limited}, CLG-106) with {@code Retry-After}, the downstream is not called, and one structured log line is written.
  * Login throttling is Keycloak's job.
  *
  * <p>A route with metadata {@code rate-limit: intake} (the public intake host, CLG-175) uses its
- * own, lower limit {@code clingrove.rate-limit.intake}, always keyed on the client IP.
+ * own, lower limit {@code clingrove.rate-limit.intake}, always keyed on the same client IP.
  */
 public class RateLimitFilter implements GlobalFilter, Ordered {
 
@@ -75,12 +78,12 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         Mono<RateLimitKey> keyMono = isIntakeRoute(exchange)
-                ? Mono.just(RateLimitKey.intake(clientIp(exchange.getRequest())))
+                ? Mono.just(RateLimitKey.intake(clientIp(exchange)))
                 : ReactiveSecurityContextHolder.getContext()
                         .map(SecurityContext::getAuthentication)
                         .filter(JwtAuthenticationToken.class::isInstance)
                         .map(auth -> RateLimitKey.user(subject((JwtAuthenticationToken) auth)))
-                        .defaultIfEmpty(RateLimitKey.ip(clientIp(exchange.getRequest())));
+                        .defaultIfEmpty(RateLimitKey.ip(clientIp(exchange)));
         return keyMono
                 .flatMap(key -> {
                     ConsumptionProbe probe = bucket(key).tryConsumeAndReturnRemaining(1);
@@ -150,13 +153,11 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
         return sub != null ? sub : auth.getName();
     }
 
-    /** The peer address of the connection; client-sent forwarding headers are ignored. */
-    static String clientIp(ServerHttpRequest request) {
-        InetSocketAddress remote = request.getRemoteAddress();
-        if (remote == null) {
-            return "unknown";
-        }
-        return remote.getAddress() != null ? remote.getAddress().getHostAddress() : remote.getHostString();
+    /** The visitor's address, or the connection address when X-Forwarded-For is invalid. */
+    static String clientIp(ServerWebExchange exchange) {
+        return ClientAddress.of(exchange).visitorOrConnection()
+                .map(InetAddress::getHostAddress)
+                .orElse("unknown");
     }
 
     /** Only a canonical UUID is accepted from the client, so the log cannot be injected into. */

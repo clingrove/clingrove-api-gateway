@@ -3,13 +3,10 @@ package com.clingrove.gateway.routing;
 import com.clingrove.gateway.error.ProblemDetailsWriter;
 import com.clingrove.gateway.headers.ClientHeaderStripFilter;
 import com.clingrove.gateway.headers.GatewayResponseHeadersWriter;
-import com.clingrove.gateway.logging.AccessLogFilter;
 import com.clingrove.platform.error.api.CommonErrorCodes;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
@@ -39,16 +36,17 @@ import reactor.core.publisher.Mono;
  * {@code Authorization} and {@code X-Clingrove-Org-Id} are removed here for every request that
  * passes, before Spring Security sees it.
  *
- * <p>Role checks stay in {@code clingrove.access-rules} (deny by default). The client IP is the
- * TCP peer; X-Forwarded-For is used only when the peer is a configured trusted proxy. Runs after
- * the correlation ID and access log filters, so a 404 here is logged like any other.
+ * <p>Role checks stay in {@code clingrove.access-rules} (deny by default). The client IP comes from
+ * {@link ClientAddressFilter} (CLG-256): the TCP peer, or X-Forwarded-For when the peer is a
+ * configured trusted proxy; an invalid X-Forwarded-For entry is refused (404). Runs after the
+ * correlation ID, access log and client address filters, so a 404 here is logged like any other.
  */
 @Component
 @EnableConfigurationProperties(HostRoutingProperties.class)
 public class HostAccessFilter implements WebFilter, Ordered {
 
-    /** After CorrelationIdFilter and AccessLogFilter, before Spring Security (-100). */
-    public static final int ORDER = AccessLogFilter.ORDER + 1;
+    /** After CorrelationIdFilter, AccessLogFilter and ClientAddressFilter, before Spring Security (-100). */
+    public static final int ORDER = ClientAddressFilter.ORDER + 1;
 
     static final String PLATFORM_API = "/api/v1/platform";
     static final String INTAKE_API = "/api/v1/public/intake";
@@ -57,7 +55,6 @@ public class HostAccessFilter implements WebFilter, Ordered {
     private final String platformHost;
     private final String intakeHost;
     private final List<CidrMatcher> allowed;
-    private final List<CidrMatcher> trustedProxies;
     private final ProblemDetailsWriter problemWriter;
     private final GatewayResponseHeadersWriter headersWriter;
 
@@ -67,7 +64,6 @@ public class HostAccessFilter implements WebFilter, Ordered {
         this.platformHost = properties.hosts().platform();
         this.intakeHost = properties.hosts().intake();
         this.allowed = properties.platform().allowedMatchers();
-        this.trustedProxies = properties.platform().trustedProxyMatchers();
         this.problemWriter = problemWriter;
         this.headersWriter = headersWriter;
     }
@@ -78,7 +74,7 @@ public class HostAccessFilter implements WebFilter, Ordered {
         String host = host(request);
         String path = request.getPath().pathWithinApplication().value();
         if (platformHost.equals(host)) {
-            if (!platformAllowed(request)) {
+            if (!platformAllowed(exchange)) {
                 return notFound(exchange);
             }
             if (under(path, "/api") && !under(path, PLATFORM_API)) {
@@ -100,40 +96,11 @@ public class HostAccessFilter implements WebFilter, Ordered {
         return chain.filter(exchange);
     }
 
-    boolean platformAllowed(ServerHttpRequest request) {
-        return clientAddress(request)
+    /** Strict: no address or an invalid X-Forwarded-For entry is never allowed. */
+    private boolean platformAllowed(ServerWebExchange exchange) {
+        return ClientAddress.of(exchange).visitor()
                 .map(ip -> allowed.stream().anyMatch(m -> m.matches(ip)))
                 .orElse(false);
-    }
-
-    /**
-     * The TCP peer; when it is a trusted proxy, the right-most X-Forwarded-For entry that is not
-     * a trusted proxy (entries further left are set by the client and are not believed).
-     */
-    Optional<InetAddress> clientAddress(ServerHttpRequest request) {
-        InetSocketAddress remote = request.getRemoteAddress();
-        if (remote == null || remote.getAddress() == null) {
-            return Optional.empty();
-        }
-        InetAddress peer = remote.getAddress();
-        if (!isTrustedProxy(peer)) {
-            return Optional.of(peer);
-        }
-        List<String> forwarded = request.getHeaders().getValuesAsList("X-Forwarded-For");
-        for (int i = forwarded.size() - 1; i >= 0; i--) {
-            Optional<InetAddress> hop = CidrMatcher.parseLiteral(forwarded.get(i));
-            if (hop.isEmpty()) {
-                return Optional.empty();   // garbage in the chain: do not guess
-            }
-            if (!isTrustedProxy(hop.get())) {
-                return hop;
-            }
-        }
-        return Optional.of(peer);
-    }
-
-    private boolean isTrustedProxy(InetAddress address) {
-        return trustedProxies.stream().anyMatch(m -> m.matches(address));
     }
 
     /** Host header without port, lower case; empty when missing. */

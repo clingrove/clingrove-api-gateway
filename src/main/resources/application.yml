@@ -1,5 +1,11 @@
 server:
   port: 8080
+  # CLG-256: never let Spring or Reactor Netty rewrite the connection address, scheme or host from
+  # X-Forwarded-* / Forwarded. Unset, Boot turns "native" on by itself on Kubernetes, Cloud
+  # Foundry, Heroku, SAP, Nomad and Azure App Service, and Netty then takes the LEFT-most
+  # X-Forwarded-For entry (client-controlled) as the connection address. The gateway reads
+  # X-Forwarded-For itself, only from trusted proxies (ClientAddressResolver, PLATFORM_TRUSTED_PROXIES).
+  forward-headers-strategy: none
 
 spring:
   application:
@@ -131,7 +137,8 @@ clingrove:
       web-platform: ${WEB_PLATFORM_URI:http://web-platform:8080}
       web-intake: ${WEB_INTAKE_URI:http://web-intake:8080}
     # Platform host only from these client IPs (CIDR, comma-separated); others get 404. Empty =
-    # nobody. trusted-proxies: proxies whose X-Forwarded-For is believed (empty = none).
+    # nobody. trusted-proxies: proxies whose X-Forwarded-For is believed (empty = none), for this
+    # allow-list and for the anonymous and intake rate limits (CLG-256, ClientAddressResolver).
     platform:
       allowed-cidrs: ${PLATFORM_ALLOWED_CIDRS:127.0.0.1/32,::1/128}
       trusted-proxies: ${PLATFORM_TRUSTED_PROXIES:}
@@ -150,10 +157,10 @@ clingrove:
     user:                     # key = JWT sub
       capacity: 40
       refill-per-second: 20
-    anonymous:                # key = client IP from the connection
+    anonymous:                # key = client IP (ClientAddressResolver, CLG-256)
       capacity: 20
       refill-per-second: 10
-    intake:                   # intake host (CLG-175), key = client IP from the connection
+    intake:                   # intake host (CLG-175), key = client IP (ClientAddressResolver)
       capacity: 10            # burst
       refill-per-second: 2
     cache:

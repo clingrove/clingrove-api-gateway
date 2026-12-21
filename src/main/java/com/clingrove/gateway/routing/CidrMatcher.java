@@ -53,12 +53,38 @@ final class CidrMatcher {
         if (v.startsWith("[") && v.endsWith("]")) {
             v = v.substring(1, v.length() - 1);
         }
-        boolean literal = IPV4.matcher(v).matches() || (v.indexOf(':') >= 0 && IPV6.matcher(v).matches());
-        if (!literal) {
+        if (IPV4.matcher(v).matches()) {
+            return ipv4(v);
+        }
+        if (v.indexOf(':') < 0 || !IPV6.matcher(v).matches()) {
             return Optional.empty();
         }
         try {
-            return Optional.of(InetAddress.getByName(v));   // a literal: no DNS lookup
+            // Contains ':', so the JDK parses it as an IPv6 literal or fails; it never does a DNS lookup.
+            return Optional.of(InetAddress.getByName(v));
+        } catch (UnknownHostException e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Dotted quad built from its bytes (CLG-256): an octet over 255 or with a leading zero is
+     * rejected here, so it never reaches InetAddress.getByName, which would treat it as a host
+     * name and look it up in DNS.
+     */
+    private static Optional<InetAddress> ipv4(String v) {
+        String[] parts = v.split("\\.");
+        byte[] bytes = new byte[4];
+        for (int i = 0; i < 4; i++) {
+            String part = parts[i];
+            int octet = Integer.parseInt(part);
+            if (octet > 255 || (part.length() > 1 && part.charAt(0) == '0')) {
+                return Optional.empty();
+            }
+            bytes[i] = (byte) octet;
+        }
+        try {
+            return Optional.of(InetAddress.getByAddress(bytes));
         } catch (UnknownHostException e) {
             return Optional.empty();
         }
